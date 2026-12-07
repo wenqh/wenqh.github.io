@@ -76,9 +76,9 @@
             }
             
             /* 评论模态框 */
-            /*.Modal-content {
-                max-width: 100%;
-            }*/
+            .Modal-content {
+                border-inline: 10px solid #eaeaea;
+            }
             div:has(> div > .Modal-content) {
                 width: 100%;
                 max-height: 100%;
@@ -92,9 +92,15 @@
             .QuestionHeader-Comment {order: -1}/* 问题标题评论 */
             .QuestionMainAction.ViewAll-QuestionMainAction {background-color: #eee; color: black}/* 查看全部回答 */
             
-            .Modal-content > div > div:nth-child(2) > :last-child {border: 10px solid #ddd}
-            .Pc-word-new {display: none}/*广告*/
-            .css-5ym188 {background-color: inherit;}/*模态框灰背景*/
+            /*.Modal-content > div > div:nth-child(2) > :last-child {border: 10px solid #eaeaea; margin1: 4px}
+            .css-5ym188 {background-color: inherit;}*/ /*模态框灰背景*/
+			.css-1aq8hf9 {
+				opacity: 1 !important;
+				transform: none !important;
+				transition: none !important;
+				animation: none !important;
+			}
+			.Pc-word-new {display: none}/*广告*/
         }
     `;
     const el = document.createElement('style');
