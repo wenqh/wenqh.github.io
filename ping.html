@@ -33,6 +33,10 @@
 <div id="detail"></div>
 <ul id="found"></ul>
 
+<label for="one">诊断：测一个地址，看被拦在哪</label>
+<div class="row"><input id="one" placeholder="192.168.1.12:9978"><button id="test">测试</button></div>
+<pre id="log" style="white-space:pre-wrap;font-size:13px;color:#000"></pre>
+
 <div class="note">
   两台设备要在同一个 Wi-Fi。第一次扫描时 Chrome 会问能不能访问本地网络，点允许（需要 Chrome 142 以上）。<br>
   只看端口有没有 HTTP 回应，不看内容，所以列出来的是“这个端口上有网页服务”的设备。<br>
@@ -116,6 +120,34 @@ async function scan() {
   $('status').textContent = count ? `找到 ${count} 个，点一下打开` : '没找到';
   $('detail').textContent = count ? '' : '确认设备上的服务已开启、在同一个 Wi-Fi；连热点时网段不一样，改上面的网段再扫';
 }
+
+/** 诊断：同一个地址用几种方式各请求一次，把结果和报错原文列出来 */
+async function test() {
+  const host = $('one').value.trim() || $('one').placeholder;
+  const log = s => $('log').textContent += s + '\n';
+  $('log').textContent = '';
+  log('页面：' + location.protocol + '//' + location.host);
+  log('Chrome：' + ((navigator.userAgent.match(/Chrome\/[\d.]+/) || ['不是 Chrome'])[0]));
+  log('本地网络权限：' + await permission());
+  const ways = [
+    ['no-cors + local', { mode: 'no-cors', targetAddressSpace: 'local' }],
+    ['no-cors + private', { mode: 'no-cors', targetAddressSpace: 'private' }],
+    ['cors + local', { targetAddressSpace: 'local' }],
+    ['no-cors 不带 targetAddressSpace', { mode: 'no-cors' }],
+  ];
+  for (const [name, opt] of ways) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 30000);
+    const t0 = Date.now();
+    try {
+      const r = await fetch(`http://${host}/`, { ...opt, cache: 'no-store', signal: ctl.signal });
+      log(`✔ ${name}：成功 type=${r.type} status=${r.status}（${Date.now() - t0}ms）`);
+    } catch (e) {
+      log(`✘ ${name}：${e.name}: ${e.message}（${Date.now() - t0}ms）`);
+    } finally { clearTimeout(t); }
+  }
+}
+$('test').onclick = test;
 
 $('prefix').value = localStorage.getItem('prefix') || '192.168.1';
 $('targets').value = localStorage.getItem('targets') || '8080/ink';
