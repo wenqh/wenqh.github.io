@@ -14,6 +14,7 @@
 (function () {
     const CSS = `
         @media (orientation: portrait) {
+        :root { /* document-start 插入的样式排在最前面，包一层提高优先级，才盖得过知乎自己的 .css-xxxx */
             header.AppHeader, .SearchTabs {
                 overflow-x: auto;
             }
@@ -101,6 +102,7 @@
 				animation: none !important;
 			}
 			.Pc-word-new {display: none}/*广告*/
+        } /* :root 结束 */
         }
     `;
     const el = document.createElement('style');
