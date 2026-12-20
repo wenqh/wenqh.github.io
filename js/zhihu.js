@@ -16,7 +16,7 @@
         @media (orientation: portrait) {
         :root { /* document-start 插入的样式排在最前面，包一层提高优先级，才盖得过知乎自己的 .css-xxxx */
             &[data-theme="light"] body {color: #000}/* 浅色模式正文纯黑（知乎默认是深灰 #191b1f），深色模式不受影响 */
-            a:hover {color: inherit}/* 链接 hover 跟外面的文字同色，深浅模式都适用 */
+            a:hover {color: inherit !important}/* 链接 hover 跟外面的文字同色（触屏点过的链接会一直保持 hover，知乎的 .ContentItem-title a:hover 是蓝色 #09408e）；知乎各处 hover 选择器优先级不一，用 !important 统一盖住 */
             header.AppHeader, .SearchTabs {
                 overflow-x: auto;
             }
