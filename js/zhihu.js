@@ -81,7 +81,7 @@
             /* 评论模态框 */
 			.Modal-content > div > div > div:last-child {
 				outline: 2px solid #000;
-				outline-offset: -10px;   /* 往里缩 6px 画 */
+				outline-offset: -12px;   /* 往里缩 */
 			}
             div:has(> div > .Modal-content) {
                 width: 100%;
