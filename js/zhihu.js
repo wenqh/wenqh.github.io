@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name        知乎桌面版适配移动端
+// @name        知乎
 // @name:zh-CN  知乎桌面版适配移动端
 // @description Use full-featured desktop web zhihu on your phone.
 // @description:zh-CN 在你的手机上使用全功能的知乎桌面网页版。
@@ -79,9 +79,10 @@
             }
             
             /* 评论模态框 */
-            .Modal-content {
-                border-inline: 10px solid #eaeaea;
-            }
+			.Modal-content > div > div > div:last-child {
+				outline: 2px solid #000;
+				outline-offset: -10px;   /* 往里缩 6px 画 */
+			}
             div:has(> div > .Modal-content) {
                 width: 100%;
                 max-height: 100%;
@@ -97,10 +98,10 @@
             
             /*.Modal-content > div > div:nth-child(2) > :last-child {border: 10px solid #eaeaea; margin1: 4px}*/
             /*.css-5ym188 {background-color: inherit;} 模态框灰背景*/
-			.Modal-content div:empty {
+			/*.Modal-content div:empty {
 				border-top: 2px dotted #000;
 				height: 10px;
-			}
+			}*/
 			
 			.css-1aq8hf9 {
 				opacity: 1 !important;
