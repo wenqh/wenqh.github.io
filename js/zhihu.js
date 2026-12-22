@@ -14,9 +14,10 @@
 (function () {
     const CSS = `
         @media (orientation: portrait) {
-        :root { /* document-start 插入的样式排在最前面，包一层提高优先级，才盖得过知乎自己的 .css-xxxx */
+        :root { /* document-start 插入的样式排在最前面，包一层提高优先级 */
             &[data-theme="light"] body {color: #000}/* 浅色模式正文纯黑（知乎默认是深灰 #191b1f），深色模式不受影响 */
-            a:hover {color: inherit !important}/* 链接 hover 跟外面的文字同色（触屏点过的链接会一直保持 hover，知乎的 .ContentItem-title a:hover 是蓝色 #09408e）；知乎各处 hover 选择器优先级不一，用 !important 统一盖住 */
+            a:hover {color: inherit !important}
+			
             header.AppHeader, .SearchTabs {
                 overflow-x: auto;
             }
@@ -78,39 +79,57 @@
                 width: auto !important;
             }
             
-            /* 评论模态框 */
-			.Modal-content > div > div > div:last-child {
-				outline: 2px solid #000;
-				outline-offset: -12px;   /* 往里缩 */
-			}
+            /* 评论模态框 纵向全屏
             div:has(> div > .Modal-content) {
                 width: 100%;
                 max-height: 100%;
                 height: 100%;
             }
-            .Modal-content > div > :last-child, .Modal-content > div > :first-child {
+			.Modal-content > div > div > div:last-child {
+				outline: 2px solid #000;
+				outline-offset: -12px;
+			}
+			Modal-content > div > :last-child, .Modal-content > div > :first-child {
                 display: none;
             }
-            .css-kt4t4n {margin: 0; display: none}/*写评论*/
+			*/
+			
+			/* 评论模态框 */
+			.CommentListModal {width: 100%}
+			
+            .css-kt4t4n {margin: 0; display: none} /*写评论*/
 
-            .QuestionHeader-Comment {order: -1}/* 问题标题评论 */
-            .QuestionMainAction.ViewAll-QuestionMainAction {background-color: #eee; color: black}/* 查看全部回答 */
-            
-            /*.Modal-content > div > div:nth-child(2) > :last-child {border: 10px solid #eaeaea; margin1: 4px}*/
+            /*.Modal-content > div > div:nth-child(2) > :last-child {border: 10px solid #eaeaea; margin1: 4px}*/ /* 评论加边框 */
             /*.css-5ym188 {background-color: inherit;} 模态框灰背景*/
-			/*.Modal-content div:empty {
+			
+			
+			/*评论看完了标记
+			.Modal-content div:empty:first-child {
 				border-top: 2px dotted #000;
 				height: 10px;
-			}*/
+			}
+			*/
+			.Modal-content [data-id] + div:empty {
+				height: 1px;
+				margin: 16px 0;
+				background: #000;
+			}
 			
-			.css-1aq8hf9 {
+			/* 模态框去动画灰 */
+			.CommentListModal {
 				opacity: 1 !important;
 				transform: none !important;
 				transition: none !important;
 				animation: none !important;
 			}
+			
+			
+			.QuestionHeader-Comment {order: -1}/* 问题标题评论 */
+            .QuestionMainAction.ViewAll-QuestionMainAction {background-color: #eee; color: black}/* 查看全部回答 */
+			
+			
 			.Pc-word-new {display: none}/*广告*/
-        } /* :root 结束 */
+        }
         }
     `;
     const el = document.createElement('style');
@@ -118,17 +137,17 @@
     document.documentElement.appendChild(el);
 
 
-    document.addEventListener('DOMContentLoaded', () => {
-        const mo = new MutationObserver(function () {
-            const childs = document.body.children;
-            const div = childs[childs.length - 1];
-
-            if (div.querySelector('.Modal-content')) {
-                console.log('打开了')
-                location.hash = "#modal"
+	document.addEventListener('DOMContentLoaded', () => {
+        const mo = new MutationObserver(() => {
+            const div = document.body.lastElementChild;
+            if (div && div.querySelector('.Modal-content')) {
+                console.log('打开了');
+                if (location.hash !== '#modal' && location.hash !== '#modal2') {
+                    location.hash = '#modal';
+                }
             }
         });
-        mo.observe(document.body, {childList: true});
+        mo.observe(document.body, { childList: true });
     });
 
     // 情况二：点击了 .Button.Button--secondary 且文字是“查看全部 N 条回复”（N 不固定）。
