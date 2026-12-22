@@ -96,6 +96,7 @@
 			
 			/* 评论模态框 */
 			.CommentListModal {width: 100%}
+			.Modal-content .Avatar + div div {max-height: 30px; overflow-y: hidden;}
 			
             .css-kt4t4n {margin: 0; display: none} /*写评论*/
 
