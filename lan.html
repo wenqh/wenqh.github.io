@@ -167,7 +167,7 @@ rename.addEventListener('submit',e=>{e.preventDefault();setEditing(null);});
 addEventListener('pageshow',()=>{
   try{records=JSON.parse(localStorage.getItem(KEY))||[];}catch(e){records=[];}
   setEditing(null);
-  fill(records[0]||{net:'1',tail:'',port:'8080',path:'/view'});
+  fill(records[0]||{net:'1',tail:'',port:'8080',path:'/'});
 });
 </script>
 </body>
