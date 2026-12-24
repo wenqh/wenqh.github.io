@@ -80,15 +80,17 @@ svg{display:block;width:20px;height:20px;margin:auto;fill:none;stroke:currentCol
 </form>
 
 <script>
-// 记录 {net 网段, port 端口, path 路径, tail 上次的尾号, tails 去过的尾号, name 名称}，前三项相同算同一条，最近的在前
-const KEY='lan-records',MAX=8,KEYS=20;
+// 记录 {net 网段, port 端口, path 路径, tail 上次的尾号, name 名称}，前三项相同算同一条，最近的在前
+// 去过的尾号另存在 sessionStorage，关掉标签页就没了
+const KEY='lan-records',TAILS='lan-tails',MAX=8,KEYS=20;
 const [list,rename,name,addr,url,net,tail,port,path,keys]=
   ['list','rename','name','addr','url','net','tail','port','path','keys'].map(id=>document.getElementById(id));
-let records=[],editing=null,oldTails=[];   // editing：正在编辑的记录，oldTails：它编辑前的尾号
+let records=[],editing=null,tails={};   // editing：正在编辑的记录，tails：各记录去过的尾号
 
-const same=(a,b)=>a.net===b.net&&a.port===b.port&&a.path===b.path;
+const id=r=>`${r.net}:${r.port}${r.path}`;
+const same=(a,b)=>id(a)===id(b);
 const find=r=>records.find(x=>same(x,r));
-const used=r=>r?r.tails||[r.tail]:[];   // 旧记录没有 tails
+const taken=r=>records.some(x=>x!==editing&&same(x,r));   // 和别的记录重复
 const text=r=>`192.168.${r.net}.${r.tail}${r.port&&':'+r.port}${r.path}`;
 const href=r=>'http://'+text(r);
 const typed=()=>({net:net.value.trim(),port:port.value.trim(),path:'/'+path.value.trim().replace(/^\/+/,'')});
@@ -114,8 +116,10 @@ function icon(id,label,onclick){
 
 function save(){try{localStorage.setItem(KEY,JSON.stringify(records));}catch(e){}}
 
-// 移到最前并保存
+// 移到最前并保存，记下去过的尾号
 function remember(r){
+  tails[id(r)]=[...new Set([...tails[id(r)]||[],r.tail])];
+  try{sessionStorage.setItem(TAILS,JSON.stringify(tails));}catch(e){}
   records=[r,...records.filter(x=>!same(x,r))].slice(0,MAX);
   save();
 }
@@ -128,9 +132,7 @@ function open(n){
     return;
   }
   r.net=String(+r.net);r.tail=String(+r.tail);
-  const old=find(r);
-  r.name=old?.name||'';
-  r.tails=[r.tail,...used(old).filter(t=>t!==r.tail)].slice(0,10);
+  r.name=find(r)?.name||'';
   remember(r);
   fill(r);   // 点的键保持反色到跳走，墨水屏才来得及刷出白字
   location.href=href(r);
@@ -147,7 +149,6 @@ function setEditing(r){
   rename.hidden=!r;
   name.value=r?.name||'';
   addr.value=r?text(r):'';
-  oldTails=used(r);
 }
 
 // 点笔：填到网址行，并显示名称、网址框；再点一次收起
@@ -171,9 +172,9 @@ function render(){
     icon('cross','删除',()=>remove(r)))));
 
   // 1～20，上次的尾号反色，去过的粗框；去过的比 20 大时补在最后
-  const cur=find(typed()),last=+(cur?.tail||0),been=used(cur).map(Number);
+  const cur=typed(),last=+(find(cur)?.tail||0),been=(tails[id(cur)]||[]).map(Number);
   const nums=Array.from({length:KEYS},(_,i)=>i+1);
-  nums.push(...been.filter(n=>n>KEYS).sort((a,b)=>a-b));
+  nums.push(...[...new Set([last,...been])].filter(n=>n>KEYS).sort((a,b)=>a-b));
   keys.replaceChildren(...nums.map(n=>el('button',{type:'button',textContent:n,className:n===last?'on':been.includes(n)?'used':'',onclick:()=>open(n)})));
 }
 
@@ -183,21 +184,23 @@ name.addEventListener('input',()=>{editing.name=name.value.trim();save();render(
 // 网址输对了才存；和别的记录重复时不存
 addr.addEventListener('input',()=>{
   const r=parse(addr.value);
-  if(!r||records.some(x=>x!==editing&&same(x,r)))return;
-  Object.assign(editing,r,{tails:[r.tail,...oldTails.slice(1).filter(t=>t!==r.tail)]});
+  if(!r||taken(r))return;
+  Object.assign(editing,r);
   save();fill(editing);
 });
 rename.addEventListener('submit',e=>{
   e.preventDefault();
   const r=parse(addr.value);
   if(!r)return alert('网址不对');
-  if(records.some(x=>x!==editing&&same(x,r)))return alert('已有相同网址的记录');
+  if(taken(r))return alert('已有相同网址的记录');
   setEditing(null);
 });
 
 // 打开或从目标网页返回时：重读记录，默认填最近一条
 addEventListener('pageshow',()=>{
   try{records=JSON.parse(localStorage.getItem(KEY))||[];}catch(e){records=[];}
+  records.forEach(r=>delete r.tails);   // 旧版永久存的
+  try{tails=JSON.parse(sessionStorage.getItem(TAILS))||{};}catch(e){tails={};}
   setEditing(null);
   fill(records[0]||{net:'1',tail:'',port:'8080',path:'/'});
 });
