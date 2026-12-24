@@ -43,7 +43,9 @@ svg{display:block;width:20px;height:20px;margin:auto;fill:none;stroke:currentCol
 
 #keys{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:16px}
 #keys button{height:58px;font-size:22px}
+#keys .used{border-width:3px}
 #keys .on,#keys button:active{background:#000;color:#fff}
+#keys .used,#keys .on,#keys button:active{font-weight:bold}
 </style>
 </head>
 <body>
@@ -76,7 +78,7 @@ svg{display:block;width:20px;height:20px;margin:auto;fill:none;stroke:currentCol
 </form>
 
 <script>
-// 记录 {net 网段, port 端口, path 路径, tail 上次的尾号, name 名称}，前三项相同算同一条，最近的在前
+// 记录 {net 网段, port 端口, path 路径, tail 上次的尾号, tails 去过的尾号, name 名称}，前三项相同算同一条，最近的在前
 const KEY='lan-records',MAX=8,KEYS=20;
 const [list,rename,name,url,net,tail,port,path,keys]=
   ['list','rename','name','url','net','tail','port','path','keys'].map(id=>document.getElementById(id));
@@ -84,6 +86,7 @@ let records=[],editing=null;   // editing：正在改名称的记录
 
 const same=(a,b)=>a.net===b.net&&a.port===b.port&&a.path===b.path;
 const find=r=>records.find(x=>same(x,r));
+const used=r=>r?r.tails||[r.tail]:[];   // 旧记录没有 tails
 const text=r=>`192.168.${r.net}.${r.tail}${r.port&&':'+r.port}${r.path}`;
 const href=r=>'http://'+text(r);
 const typed=()=>({net:net.value.trim(),port:port.value.trim(),path:'/'+path.value.trim().replace(/^\/+/,'')});
@@ -114,8 +117,11 @@ function open(n){
     return;
   }
   r.net=String(+r.net);r.tail=String(+r.tail);
-  r.name=find(r)?.name||'';
+  const old=find(r);
+  r.name=old?.name||'';
+  r.tails=[r.tail,...used(old).filter(t=>t!==r.tail)].slice(0,10);
   remember(r);
+  fill(r);   // 点的键保持反色到跳走，墨水屏才来得及刷出白字
   location.href=href(r);
 }
 
@@ -151,11 +157,11 @@ function render(){
     icon('pen','编辑',()=>edit(r)),
     icon('cross','删除',()=>remove(r)))));
 
-  // 1～20，上次的尾号反色；比 20 大时补在最后
-  const last=+(find(typed())?.tail||0);
+  // 1～20，上次的尾号反色，去过的粗框；去过的比 20 大时补在最后
+  const cur=find(typed()),last=+(cur?.tail||0),been=used(cur).map(Number);
   const nums=Array.from({length:KEYS},(_,i)=>i+1);
-  if(last>KEYS)nums.push(last);
-  keys.replaceChildren(...nums.map(n=>el('button',{type:'button',textContent:n,className:n===last?'on':'',onclick:()=>open(n)})));
+  nums.push(...been.filter(n=>n>KEYS).sort((a,b)=>a-b));
+  keys.replaceChildren(...nums.map(n=>el('button',{type:'button',textContent:n,className:n===last?'on':been.includes(n)?'used':'',onclick:()=>open(n)})));
 }
 
 url.addEventListener('input',render);
