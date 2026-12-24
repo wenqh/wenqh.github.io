@@ -26,6 +26,12 @@ svg{display:block;width:20px;height:20px;margin:auto;fill:none;stroke:currentCol
 .box input{display:block;width:100%;height:46px;margin-top:5px;padding:0 12px;font-size:17px}
 .box input,#tail,#keys button{border:1px solid #000;border-radius:8px}
 
+/* 框内右侧的清除按钮，有字才显示 */
+.clearable{position:relative}
+.clearable input{padding-right:46px}
+.clearable button{position:absolute;bottom:0;right:0;width:46px;height:46px;border-radius:8px}
+.clearable :placeholder-shown+button{display:none}
+
 /* 网址行：键盘管的尾号是方框，其他是底线 */
 #url{display:flex;align-items:center;margin-top:18px}
 #url input{width:32px;height:42px;margin:0 1px;text-align:center;border-bottom:1px solid #000}
@@ -37,18 +43,23 @@ svg{display:block;width:20px;height:20px;margin:auto;fill:none;stroke:currentCol
 
 #keys{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:16px}
 #keys button{height:58px;font-size:22px}
-#keys .on,button:active{background:#000;color:#fff}
+#keys .on,#keys button:active{background:#000;color:#fff}
 </style>
 </head>
 <body>
+<svg hidden>
+  <symbol id="pen" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4"/></symbol>
+  <symbol id="cross" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</svg>
+
 <div id="list"></div>
 
-<form id="rename" hidden>
-  <label class="box">名称<input id="name" autocomplete="off" enterkeyhint="done"></label>
+<form id="rename" autocomplete="off" hidden>
+  <label class="box">名称<input id="name" enterkeyhint="done"></label>
 </form>
 
-<form id="url">
-  192.168.<input id="net" aria-label="网段" inputmode="numeric" autocomplete="off" enterkeyhint="go">.<input id="tail" aria-label="尾号" inputmode="numeric" autocomplete="off" enterkeyhint="go">:<input id="port" aria-label="端口" inputmode="numeric" autocomplete="off" enterkeyhint="go"><input id="path" aria-label="路径" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+<form id="url" autocomplete="off">
+  192.168.<input id="net" aria-label="网段" inputmode="numeric" enterkeyhint="go">.<input id="tail" aria-label="尾号" inputmode="numeric" enterkeyhint="go">:<input id="port" aria-label="端口" inputmode="numeric" enterkeyhint="go"><input id="path" aria-label="路径" autocapitalize="off" spellcheck="false" enterkeyhint="go">
   <button hidden></button><!-- 有提交按钮，键盘回车才会提交 -->
 </form>
 
@@ -57,19 +68,24 @@ svg{display:block;width:20px;height:20px;margin:auto;fill:none;stroke:currentCol
 <!-- 原生提交，浏览器自己记输入历史 -->
 <form action="https://tieba.baidu.com/f">
   <input type="hidden" name="ie" value="utf-8">
-  <label class="box">贴吧<input name="kw" required enterkeyhint="go"></label>
+  <div class="box clearable">
+    <label for="kw">贴吧</label>
+    <input id="kw" name="kw" placeholder=" " required enterkeyhint="go">
+    <button type="reset" aria-label="清除" onclick="form.kw.focus()"><svg><use href="#cross"/></svg></button>
+  </div>
 </form>
 
 <script>
 // 记录 {net 网段, port 端口, path 路径, tail 上次的尾号, name 名称}，前三项相同算同一条，最近的在前
 const KEY='lan-records',MAX=8,KEYS=20;
-const PEN='M4 20l1-5L16 4l4 4L9 19zM13 7l4 4',CROSS='M6 6l12 12M18 6L6 18';
 const [list,rename,name,url,net,tail,port,path,keys]=
   ['list','rename','name','url','net','tail','port','path','keys'].map(id=>document.getElementById(id));
-let records=[],editing=null;
+let records=[],editing=null;   // editing：正在改名称的记录
 
 const same=(a,b)=>a.net===b.net&&a.port===b.port&&a.path===b.path;
+const find=r=>records.find(x=>same(x,r));
 const text=r=>`192.168.${r.net}.${r.tail}${r.port&&':'+r.port}${r.path}`;
+const href=r=>'http://'+text(r);
 const typed=()=>({net:net.value.trim(),port:port.value.trim(),path:'/'+path.value.trim().replace(/^\/+/,'')});
 const inRange=(s,min,max)=>/^\d+$/.test(s)&&+s>=min&&+s<=max;
 
@@ -78,8 +94,8 @@ function el(tag,props,...children){
   e.append(...children);
   return e;
 }
-function icon(d,label,onclick){
-  return el('button',{type:'button',ariaLabel:label,onclick,innerHTML:`<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`});
+function icon(id,label,onclick){
+  return el('button',{type:'button',ariaLabel:label,onclick,innerHTML:`<svg><use href="#${id}"/></svg>`});
 }
 
 function save(){try{localStorage.setItem(KEY,JSON.stringify(records));}catch(e){}}
@@ -98,9 +114,9 @@ function open(n){
     return;
   }
   r.net=String(+r.net);r.tail=String(+r.tail);
-  r.name=records.find(x=>same(x,r))?.name||'';
+  r.name=find(r)?.name||'';
   remember(r);
-  location.href='http://'+text(r);
+  location.href=href(r);
 }
 
 function fill(r){
@@ -108,30 +124,35 @@ function fill(r){
   render();
 }
 
+// 显示某条记录的名称框，传 null 收起
+function setEditing(r){
+  editing=r;
+  rename.hidden=!r;
+  name.value=r?.name||'';
+}
+
 // 点笔：填到网址行，并显示名称框；再点一次收起
 function edit(r){
-  editing=editing===r?null:r;
-  rename.hidden=!editing;
-  name.value=r.name||'';
+  setEditing(editing===r?null:r);
   fill(r);
 }
 
 function remove(r){
   if(r.name&&!confirm(`删除“${r.name}”？`))return;
   records=records.filter(x=>x!==r);
-  if(editing===r){editing=null;rename.hidden=true;}
+  if(editing===r)setEditing(null);
   save();render();
 }
 
 function render(){
   list.replaceChildren(...records.map(r=>el('div',{className:'item'},
-    el('a',{href:'http://'+text(r),onclick:()=>remember(r)},
+    el('a',{href:href(r),onclick:()=>remember(r)},
       ...(r.name?[el('b',{textContent:r.name}),el('small',{textContent:text(r)})]:[el('span',{textContent:text(r)})])),
-    icon(PEN,'编辑',()=>edit(r)),
-    icon(CROSS,'删除',()=>remove(r)))));
+    icon('pen','编辑',()=>edit(r)),
+    icon('cross','删除',()=>remove(r)))));
 
   // 1～20，上次的尾号反色；比 20 大时补在最后
-  const last=+(records.find(r=>same(r,typed()))?.tail||0);
+  const last=+(find(typed())?.tail||0);
   const nums=Array.from({length:KEYS},(_,i)=>i+1);
   if(last>KEYS)nums.push(last);
   keys.replaceChildren(...nums.map(n=>el('button',{type:'button',textContent:n,className:n===last?'on':'',onclick:()=>open(n)})));
@@ -140,12 +161,12 @@ function render(){
 url.addEventListener('input',render);
 url.addEventListener('submit',e=>{e.preventDefault();open(tail.value);});
 name.addEventListener('input',()=>{editing.name=name.value.trim();save();render();});
-rename.addEventListener('submit',e=>{e.preventDefault();editing=null;rename.hidden=true;});
+rename.addEventListener('submit',e=>{e.preventDefault();setEditing(null);});
 
 // 打开或从目标网页返回时：重读记录，默认填最近一条
 addEventListener('pageshow',()=>{
   try{records=JSON.parse(localStorage.getItem(KEY))||[];}catch(e){records=[];}
-  editing=null;rename.hidden=true;
+  setEditing(null);
   fill(records[0]||{net:'1',tail:'',port:'8080',path:'/view'});
 });
 </script>
