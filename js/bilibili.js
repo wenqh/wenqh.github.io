@@ -49,9 +49,8 @@ css.replaceSync(`:root {
   .bili-video-card__stats { overflow: hidden }
   .vui_pagenation--btns { flex-wrap: wrap; justify-content: center; gap: 8px }
 
-  /* 默认显示列表、推荐，评论只露一条标题，点了展开（.cmt），这时只剩标题（一行）和评论 */
-  body.cmt .right-container, body.cmt .video-toolbar-container { display: none !important }
-  body.cmt .video-title { white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis }
+  /* 默认是简介：标题、点赞、列表、推荐，评论只露一条；点了换成评论（.cmt），只剩评论 */
+  body.cmt .right-container, body.cmt #viewbox_report, body.cmt .video-toolbar-container { display: none !important }
   body.cmt #commentapp { margin-top: 12px !important; overflow-x: clip }   /* 超宽的东西会把手机页面撑大，固定的顶栏就跟着滚走了 */
   body:not(.cmt) #commentapp { position: relative; height: 44px; margin: 12px 0 !important; padding: 6px 14px 0; box-sizing: border-box; border: 1px solid #000; border-radius: 22px; overflow: hidden; cursor: pointer }
   body:not(.cmt) #commentapp::after { content: '展开'; position: absolute; inset: 0; padding-right: 14px; line-height: 42px; text-align: right }   /* 盖住里面，点哪都是展开 */
@@ -113,7 +112,7 @@ addEventListener('DOMContentLoaded', () => {
     rate.textContent = r + 'x';
   };
   tab.onclick = () => {
-    tab.textContent = document.body.classList.toggle('cmt') ? '列表' : '评论';
+    tab.textContent = document.body.classList.toggle('cmt') ? '简介' : '评论';
     scrollTo({ top: 0, behavior: 'instant' });
   };
   addEventListener('click', e => {
