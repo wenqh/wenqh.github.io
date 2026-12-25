@@ -29,7 +29,7 @@ css.replaceSync(`:root {
   .recommend-list-v1, .video-pod, .bili-feed4-layout, .search-input-wrap {
     width: 100% !important; min-width: 0 !important; max-width: none !important; margin: 0 !important; box-sizing: border-box !important
   }
-  #mirror-vdcon { display: block !important; padding: ${watch ? 'calc(56.25vw + 52px)' : '100px'} 12px 24px !important }
+  #mirror-vdcon { display: block !important; padding: ${watch ? 'calc(56.25vw + 98px)' : '100px'} 12px 24px !important }
   .left-container, .right-container, .right-container-inner { position: static !important }
   .bili-header__bar { padding: 0 12px !important }
   #viewbox_report { height: auto !important; padding: 12px 0 0 !important }
@@ -56,14 +56,12 @@ css.replaceSync(`:root {
   body:not(.cmt) #commentapp::after { content: '展开'; position: absolute; inset: 0; padding-right: 14px; line-height: 42px; text-align: right }   /* 盖住里面，点哪都是展开 */
 
   /* 固定在顶上：播放条或视频，下面一行按钮 */
-  #listen { position: fixed; z-index: 1001; top: ${watch ? '56.25vw' : 0}; left: 0; right: 0; padding: 4px 12px 8px; box-sizing: border-box;
+  #listen { position: fixed; z-index: 1001; top: ${watch ? 'calc(56.25vw + 46px)' : 0}; left: 0; right: 0; padding: 4px 12px 8px; box-sizing: border-box;
     display: flex; flex-wrap: wrap; gap: 8px 6px; border-bottom: 1px solid #ccc; background: #fff }
   #listen audio { width: 100%; height: 40px }
   #listen button { flex: 1; height: 40px; padding: 0; border: 1px solid #000; border-radius: 20px; background: #fff; color: #000; font-size: 15px; white-space: nowrap }
   ${watch ? `#playerWrap { position: fixed !important; z-index: 1002; top: 0; left: 0; margin: 0 !important }
-  #playerWrap, #bilibili-player { width: 100% !important; height: 56.25vw !important; min-width: 0 !important }
-  .bpx-player-sending-area { display: none !important }
-  .bpx-player-video-area { height: 100% !important }` : '#playerWrap { display: none !important }'}
+  #playerWrap, #bilibili-player { width: 100% !important; height: calc(56.25vw + 46px) !important; min-width: 0 !important }   /* 46px：视频下面的弹幕栏 */` : '#playerWrap { display: none !important }'}
 }`);
 document.adoptedStyleSheets.push(css);
 
