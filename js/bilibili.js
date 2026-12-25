@@ -122,7 +122,7 @@ addEventListener('DOMContentLoaded', () => {
     const u = new URL(location.href);
     u.searchParams.set('t', Math.floor(media()?.currentTime || 0));
     watch ? u.searchParams.delete('video') : u.searchParams.set('video', 1);
-    location.href = u;
+    location.replace(u);   // 不留历史记录，返回一次就回到上一页
   };
   app.onclick = () => {
     media()?.pause();
