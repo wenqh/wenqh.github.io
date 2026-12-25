@@ -8,12 +8,12 @@
 // ==/UserScript==
 // 首页、搜索页：只调布局，两列视频。
 // 视频页：只留标题、点赞、收藏、评论、播放列表和推荐。
-// 默认只听：不启动 B 站的播放器，只放音频流；网址带 video=1 是看视频：用 B 站自己的播放器。两种切换时带上 t（秒）接着放
-const query = new URLSearchParams(location.search), watch = query.has('video');
+// 默认只听：不启动 B 站的播放器，只放音频流；看视频：用 B 站自己的播放器。记住上次用的是哪种，切换时网址带上 t（秒）接着放
+const watch = localStorage.watch === '1';
 
 // B 站播放器的入口永远是空的：播放器建不起来，视频流、弹幕都不会加载
 if (!watch) Object.defineProperty(window, 'nano', { get() {}, set() {} });
-else localStorage.setItem('b_miniplayer', 0);   // 往下滚时别缩成小窗
+else localStorage.b_miniplayer = 0;   // 往下滚时别缩成小窗
 
 const css = new CSSStyleSheet();
 css.replaceSync(`:root {
@@ -119,9 +119,9 @@ addEventListener('DOMContentLoaded', () => {
     if (e.target.id === 'commentapp') tab.click();
   });
   mode.onclick = () => {
+    localStorage.watch = watch ? 0 : 1;
     const u = new URL(location.href);
     u.searchParams.set('t', Math.floor(media()?.currentTime || 0));
-    watch ? u.searchParams.delete('video') : u.searchParams.set('video', 1);
     location.replace(u);   // 不留历史记录，返回一次就回到上一页
   };
   app.onclick = () => {
@@ -155,7 +155,7 @@ addEventListener('DOMContentLoaded', () => {
     await load();
     audio.currentTime = t;
   };
-  load().then(() => { audio.currentTime = query.get('t') || 0; });
+  load().then(() => { audio.currentTime = new URLSearchParams(location.search).get('t') || 0; });
   navigation.addEventListener('currententrychange', load);
   // 放完接着放列表里的下一个
   audio.onended = () => document.querySelector(
