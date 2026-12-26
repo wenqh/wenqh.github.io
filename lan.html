@@ -4,7 +4,7 @@
 我的服务：给局域网里的服务存“端口+路径”，IP 会变，点一下自动扫到并打开。放在 GitHub Pages，手机（墨水屏）上用。
 
 【操作】核心：点名字就行
-  打开页面  检测各服务上次的 IP，通的标 ✓，不通标“失效”
+  打开页面  检测各服务上次的 IP，通的打勾，不通标“失效”
   点名字    先试上次的 IP，通就打开；不通就扫网段，扫到第一台再等 0.5 秒，只有一台就打开，多台就列出来选
   改/添加   在原位展开输入框，再点一次收起。保存后直接开扫（只改名字不扫）；名称不填就用端口+路径
   改里的重找 进错设备时用：扫整个网段（上次的 IP 排最前），扫到一台列一台，随时可点；扫完只有一台就直接打开
@@ -36,18 +36,20 @@
 <title>我的服务</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5'/%3E%3Cpath d='M6 8h12M6 12h12M6 16h12' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
 <style>
-/* 按钮图标用普通字符，别用 emoji：墨水屏上彩色的会糊 */
 /* 墨水屏用：纯黑白，没有灰色、阴影和动画，扫描时不刷进度 */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 [hidden]{display:none!important}
 body{margin:0 auto;max-width:480px;padding:16px;background:#fff;color:#000;font:18px/1.4 sans-serif}
 button,input,textarea{margin:0;font:inherit;color:#000;background:#fff;border:1px solid #000;border-radius:8px;outline:0}
-button{min-height:50px;padding:0 14px}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:50px;padding:0 14px}
+/* 图标用粗线 SVG：emoji 是彩色的，墨水屏上会糊；字符图标各手机字体不一样 */
+svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 button:active{background:#000;color:#fff}
 .row{display:flex;gap:8px;margin-top:10px}
 .row>*{flex:none}
-.row .main{flex:1;min-width:0;padding:10px 14px;text-align:left;border-width:2px}
+.row .main{display:block;flex:1;min-width:0;padding:10px 14px;text-align:left;border-width:2px}
 .main *{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.main svg{display:inline-block;margin-right:6px;vertical-align:-3px}
 small{font-size:14px}
 #tip{display:block;margin-top:10px}
 #status{margin-top:16px;font-weight:bold}
@@ -63,12 +65,21 @@ details{margin-top:28px;border-top:1px solid #000;padding-top:10px}
 </style>
 </head>
 <body>
+  <svg hidden>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 24 24"><path d="M4 13l5 5L20 6"/></symbol>
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M4 12h16M13 5l7 7-7 7"/></symbol>
+    <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol>
+    <symbol id="i-del" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></symbol>
+  </svg>
   <div id="list"></div>
-  <button id="add">＋ 添加</button>
+  <button id="add"><svg><use href="#i-add"/></svg>添加</button>
   <form id="form" autocomplete="off" hidden>
     <label>端口和路径，也可以粘贴完整网址<input id="addr" placeholder="8080/path" autocapitalize="off" spellcheck="false" enterkeyhint="go"></label>
     <label>名称，可不填<input id="name" enterkeyhint="go"></label>
-    <div class="row"><button id="save">保存</button><button type="button" id="once">→ 只打开</button><button type="button" id="again">↻ 重找</button><button type="button" id="del">✕ 删除</button></div>
+    <div class="row"><button id="save"><svg><use href="#i-ok"/></svg><span id="saveText">保存</span></button><button type="button" id="once"><svg><use href="#i-open"/></svg>只打开</button><button type="button" id="again"><svg><use href="#i-find"/></svg>重找</button><button type="button" id="del"><svg><use href="#i-del"/></svg>删除</button></div>
     <small id="tip">现在加书签，以后点书签直接打开</small>
   </form>
   <div id="status" role="status"></div>
@@ -77,7 +88,7 @@ details{margin-top:28px;border-top:1px solid #000;padding-top:10px}
     <summary>设置和日志</summary>
     <label>网段前三段，多个用逗号分隔<input id="nets" autocomplete="off"></label>
     <label>日志<textarea id="log" readonly></textarea></label>
-    <div class="row"><button id="copy">❐ 复制日志</button></div>
+    <div class="row"><button id="copy"><svg><use href="#i-copy"/></svg>复制日志</button></div>
   </details>
 
 <script>
@@ -106,6 +117,12 @@ function el(tag, props, ...children) {
   const e = Object.assign(document.createElement(tag), props);
   e.append(...children);
   return e;
+}
+
+function icon(name) {
+  const t = document.createElement('template');
+  t.innerHTML = `<svg><use href="#i-${name}"/></svg>`;
+  return t.content.firstChild;
 }
 
 // ---------------- 探测 ----------------
@@ -255,14 +272,14 @@ function setLink(s) {
 }
 
 // 打开页面时检测上次的地址还通不通，都测完再一次刷新
-const state = new Map(); // 服务 → '✓' 或 '失效'
+const state = new Map(); // 服务 → true 通，false 失效
 async function check() {
   const perm = await getPermission();
   if (perm && perm.state !== 'granted') return; // 没授权时先不弹窗
   const list = data.services.filter(s => s.ip);
   await Promise.all(list.map(async s => {
     const ok = await probe(`${s.ip}:${s.port}`, TIMEOUT, new AbortController().signal);
-    state.set(s, ok ? '✓' : '失效');
+    state.set(s, ok);
   }));
   if (list.length && form.hidden) render(); // 输入框开着就不刷，免得打断输入
 }
@@ -274,8 +291,8 @@ function render() {
   $('add').after(form);
   $('list').replaceChildren(...data.services.map(s => el('div', { className: 'row' },
     el('button', { className: 'main', onclick: () => find(s) },
-      el('b', {}, `${state.get(s) || ''} ${s.name}`), el('small', {}, `${s.ip}:${s.port}${s.path}`)),
-    el('button', { onclick: e => edit(s, e.target.parentNode) }, '✎ 改'))));
+      el('b', {}, state.get(s) ? icon('ok') : state.get(s) === false ? '失效 ' : '', s.name), el('small', {}, `${s.ip}:${s.port}${s.path}`)),
+    el('button', { onclick: e => edit(s, e.currentTarget.parentNode) }, icon('edit'), '改'))));
   $('nets').value = data.nets;
 }
 
@@ -294,7 +311,7 @@ function edit(s, anchor) {
   setLink(s);
   anchor.after(form);
   form.hidden = false;
-  $('save').textContent = s ? '✓ 保存' : '✓ 保存并打开';
+  $('saveText').textContent = s ? '保存' : '保存并打开';
   if (!s) $('addr').focus();
 }
 
