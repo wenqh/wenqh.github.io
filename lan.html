@@ -5,8 +5,8 @@
 
 【操作】
   点服务名  先试上次的 IP，通就打开；不通就扫网段，扫到第一台马上打开
-  重找      不用上次的 IP，扫完整个网段，列出所有设备来选（打开错了时用）
-  改/添加   在原位展开输入框，再点一次收起
+  重找      不用上次的 IP，扫整个网段，扫到一台列一台，随时可点（打开错了时用）
+  改/添加   在原位展开输入框，再点一次收起。保存后直接开扫并打开（只改名字不扫）；名称不填就用端口+路径
 
 【怎么扫】find() 是主流程，scan() 扫网段，probe() 判断单个地址
   1. 用 new Image() 加载 /favicon.ico：加载成功就是有服务；超时就是没设备
@@ -60,9 +60,9 @@ details{margin-top:28px;border-top:1px solid #000;padding-top:10px}
   <div id="list"></div>
   <button id="add">＋ 添加服务</button>
   <form id="form" autocomplete="off" hidden>
-    <label>名称<input id="name" enterkeyhint="next"></label>
-    <label>端口和路径，也可以粘贴完整网址<input id="addr" placeholder="8080/path" autocapitalize="off" spellcheck="false"></label>
-    <div class="row"><button>保存</button><button type="button" id="back">取消</button><button type="button" id="del">删除</button></div>
+    <label>端口和路径，也可以粘贴完整网址<input id="addr" placeholder="8080/path" autocapitalize="off" spellcheck="false" enterkeyhint="go"></label>
+    <label>名称，可不填<input id="name" enterkeyhint="go"></label>
+    <div class="row"><button id="save">保存</button><button type="button" id="back">取消</button><button type="button" id="del">删除</button></div>
   </form>
   <div id="status" role="status"></div>
   <div id="choices"></div>
@@ -167,8 +167,8 @@ async function askPermission(perm, ips, port, signal) {
   ctl.abort();
 }
 
-// all 为 false 时扫到第一台就停；路由器（.1）常常也开着网页端口，不算
-async function scan(s, ips, all, signal) {
+// 扫到就回调 onFound(ip, 是否确定)。all 为 false 时扫到第一台就停；路由器（.1）常常也开着网页端口，不算
+async function scan(s, ips, all, signal, onFound) {
   const yes = [], maybe = [];
   const isRouter = ip => ip.endsWith('.1');
   let first = '';
@@ -183,6 +183,7 @@ async function scan(s, ips, all, signal) {
         if (!r || both.aborted) continue;
         (r === 'yes' ? yes : maybe).push(ip);
         if (r === 'yes' && !all && !isRouter(ip)) { first = ip; done.abort(); }
+        else if (all || !isRouter(ip)) onFound(ip, r === 'yes');
       }
     }));
   };
@@ -202,6 +203,7 @@ async function scan(s, ips, all, signal) {
 function show(text) { $('status').textContent = text; }
 
 function go(s, ip) {
+  run?.abort(); // 没扫完就点了，不用再扫
   // 同一台设备上的其他服务跟着换地址
   if (s.ip && s.ip !== ip) for (const x of data.services) if (x !== s && x.ip === s.ip) x.ip = ip;
   s.ip = ip;
@@ -212,16 +214,24 @@ function go(s, ip) {
   location.href = url;
 }
 
+// 列出一台可以点的设备，已经列过就跳过；确定的排在不确定的前面
+function addChoice(s, ip, sure) {
+  if ([...$('choices').children].some(b => b.dataset.ip === ip)) return;
+  const known = data.services.filter(x => x !== s && x.ip === ip).map(x => x.name);
+  const b = el('button', { onclick: () => go(s, ip) }, ip + (sure ? '' : '（不确定）') + (known.length ? `（上次是${known.join('、')}）` : ''));
+  b.dataset.ip = ip;
+  if (!sure) b.dataset.unsure = 1;
+  $('choices').insertBefore(b, sure ? $('choices').querySelector('[data-unsure]') : null);
+}
+
 function choose(s, ips, sure) {
-  $('choices').replaceChildren(...ips.map(ip => {
-    const known = data.services.filter(x => x !== s && x.ip === ip).map(x => x.name);
-    return el('button', { onclick: () => go(s, ip) }, ip + (known.length ? `（上次是${known.join('、')}）` : ''));
-  }));
+  if (sure) $('choices').querySelectorAll('[data-unsure]').forEach(b => b.remove()); // 有确定的就不留不确定的
+  for (const ip of ips) addChoice(s, ip, sure);
   show(sure && ips.every(ip => ip.endsWith('.1')) ? '只找到路由器，服务可能没开'
     : sure ? `找到 ${ips.length} 台，选一个打开，下次会记住` : '不能确定，这些设备有反应，点开试试');
 }
 
-// force：不用上次的地址，扫完整个网段，列出来选
+// force：不用上次的地址，扫整个网段，列出来选
 async function find(s, force) {
   run?.abort();
   const ctl = run = new AbortController(), signal = ctl.signal;
@@ -244,13 +254,17 @@ async function find(s, force) {
     if (signal.aborted) return;
     show(`正在找 ${s.name}…`);
     const start = Date.now();
-    const { first, yes, maybe } = await scan(s, ips, force, signal);
+    const { first, yes, maybe } = await scan(s, ips, force, signal, (ip, sure) => {
+      if (!sure && $('choices').children.length >= 8) return; // 被浏览器拦时会全都“不确定”，别刷满屏
+      addChoice(s, ip, sure);
+      show(`还在找 ${s.name}，下面的可以直接点`);
+    });
     if (signal.aborted) return;
     log(`用时 ${((Date.now() - start) / 1000).toFixed(1)}s 有服务=${yes} 可能=${maybe.length > 20 ? maybe.length + '个' : maybe}`);
 
     if (first) go(s, first);
     else if (yes.length) choose(s, yes, true);
-    else if (maybe.length > ips.length / 2 || perm?.state === 'denied') show('请求被浏览器拦了，请在网站设置里允许局域网访问');
+    else if (maybe.length > ips.length / 2 || perm?.state === 'denied') $('choices').replaceChildren(), show('请求被浏览器拦了，请在网站设置里允许局域网访问');
     else if (maybe.length) choose(s, maybe, false);
     else show(`没找到 ${s.name}，看看服务开了没有，是不是同一个 WiFi`);
   } catch (e) {
@@ -289,7 +303,8 @@ function edit(s, anchor) {
   $('del').hidden = !s;
   anchor.after(form);
   form.hidden = false;
-  if (!s) $('name').focus();
+  $('save').textContent = s ? '保存' : '保存并打开';
+  if (!s) $('addr').focus();
 }
 
 // 8080/view、192.168.1.5:8080/view、http://192.168.1.5/ 都认
@@ -315,12 +330,14 @@ form.onsubmit = e => {
   const r = parse($('addr').value);
   if (!r) return alert('端口和路径不对，例如 8080/path');
   const s = editing || { ip: '' };
+  const changed = s.port !== r.port || s.path !== r.path || (r.ip && s.ip !== r.ip);
   if (s.port !== r.port) s.ip = ''; // 换了端口，旧地址不一定对
   if (r.ip) s.ip = r.ip;
   Object.assign(s, { name: $('name').value.trim() || r.port + r.path, port: r.port, path: r.path });
   if (!editing) data.services.push(s);
   save();
   render();
+  if (changed) find(s); // 只改名字就不扫
 };
 $('nets').onchange = () => {
   const nets = $('nets').value.split(/[,，\s]+/).filter(Boolean).map(n => n.replace(/\.$/, ''));
