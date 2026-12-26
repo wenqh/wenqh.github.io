@@ -11,6 +11,9 @@ h1{font-size:22px;margin:0 0 12px}
 label{display:block;margin:12px 0}
 input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #8888;border-radius:8px}
 button{width:100%;font:inherit;font-weight:600;padding:14px;border:0;border-radius:10px;background:#1665d8;color:#fff}
+textarea{display:block;width:100%;box-sizing:border-box;font:12px/1.5 monospace;padding:8px;border-radius:8px}
+#methods,.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+#methods button,.row button{width:auto;flex:1 0 28%;padding:10px;background:#5a6270}
 progress{width:100%;margin-top:14px}
 #hits a.maybe{border:1px dashed #888;font-weight:400}
 #hits a{display:block;padding:14px;margin:10px 0;border:2px solid #23935a;border-radius:10px;color:inherit;font-weight:600;word-break:break-all}
@@ -29,14 +32,16 @@ small{opacity:.7}
 <div id="status" role="status"></div>
 <div id="hits"></div>
 <hr>
-<label>测试地址（用 new Image() 访问，到对方服务上看有没有收到）<input id="testUrl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-<button id="test">发送测试请求</button>
-<div id="testStatus" role="status"></div>
+<label>测试地址（末尾会加 &amp;via=方式名，到对方服务上看哪些收到了）<input id="testUrl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<button id="testAll">依次测试全部方式</button>
+<div id="methods"></div>
+<label>日志<textarea id="log" readonly rows="14"></textarea></label>
+<div class="row"><button id="send">日志发到测试地址</button><button id="copy">复制日志</button><button id="clear">清空</button></div>
 <small>设置和上次找到的地址只保存在本机浏览器里。</small>
 
 <script>
 const $ = id => document.getElementById(id);
-const KEY = 'lan-scan';
+const KEY = 'lan-scan2';
 const FAST = 1000; // 毫秒；这么快就报错，说明那个 IP 上有设备
 const CONCURRENCY = 60;
 const PRIVATE = /^(10\.\d+\.\d+|192\.168\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+|127\.0\.0)$/;
@@ -45,7 +50,7 @@ let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
 const query = new URLSearchParams(location.search);
 const defaults = { ports: '9978', nets: '192.168.1', path: '/', timeout: '1500',
-  testUrl: 'http://192.168.1.12:9978/action?do=push&url=https%3A%2F%2Flunbo.ottiptv.cc%2Fhuya%2F11342412' };
+  testUrl: 'http://192.168.1.4:9978/test' };
 for (const k in defaults) $(k).value = query.get(k) ?? saved[k] ?? defaults[k];
 $('jump').checked = query.has('jump') ? query.get('jump') === '1' : !!saved.jump;
 
@@ -64,6 +69,49 @@ async function getPermission() {
 }
 
 const split = s => s.split(/[,，\s]+/).filter(Boolean);
+
+// ---- 日志：显示在页面上，手机上也能看和复制 ----
+const t0 = Date.now();
+function log(text) {
+  const box = $('log');
+  box.value += `[${((Date.now() - t0) / 1000).toFixed(2)}s] ${text}\n`;
+  box.scrollTop = box.scrollHeight;
+}
+addEventListener('error', e => { if (e.message) log(`页面报错 ${e.message} @${e.lineno}`); });
+addEventListener('unhandledrejection', e => log(`页面报错 ${e.reason}`));
+document.addEventListener('visibilitychange', () => log(`页面${document.hidden ? '切到后台' : '回到前台'}`));
+
+async function logEnv() {
+  log(`UA ${navigator.userAgent}`);
+  try {
+    const v = await navigator.userAgentData.getHighEntropyValues(['fullVersionList', 'platformVersion', 'model']);
+    log(`版本 ${v.fullVersionList.map(b => b.brand + ' ' + b.version).join('; ')} | ${v.platform} ${v.platformVersion}`);
+  } catch {}
+  log(`来源 ${location.origin} 安全上下文=${isSecureContext} 网络=${navigator.connection?.type ?? '未知'} 在线=${navigator.onLine}`);
+  for (const name of ['local-network', 'local-network-access', 'loopback-network']) {
+    try {
+      const p = await navigator.permissions.query({ name });
+      log(`权限 ${name}=${p.state}`);
+      p.onchange = () => log(`权限 ${name} 变为 ${p.state}`);
+    } catch (e) { log(`权限 ${name} 不支持（${e.name}）`); }
+  }
+}
+$('copy').onclick = async () => {
+  let ok = false;
+  try { await navigator.clipboard.writeText($('log').value); ok = true; }
+  catch { $('log').select(); ok = document.execCommand('copy'); }
+  $('copy').textContent = ok ? '已复制' : '请长按日志手动复制';
+  setTimeout(() => $('copy').textContent = '复制日志', 2000);
+};
+$('send').onclick = async () => {
+  try {
+    await fetch(new URL('/log', $('testUrl').value.trim()), { method: 'POST', mode: 'no-cors', credentials: 'omit', body: $('log').value });
+    $('send').textContent = '已发送';
+  } catch (e) { log(`日志发送失败 ${e.message}，请改用复制`); $('send').textContent = '发送失败'; }
+  setTimeout(() => $('send').textContent = '日志发到测试地址', 2000);
+};
+$('clear').onclick = () => { $('log').value = ''; logEnv(); };
+
 let current = null; // 当前扫描；换成新的或置空即表示停止
 
 function stop() {
@@ -76,7 +124,7 @@ function stop() {
 async function scan(retried) {
   const ports = [...new Set(split($('ports').value))];
   const nets = [...new Set(split($('nets').value).map(n => n.replace(/\.$/, '')))];
-  const timeout = Math.max(200, +$('timeout').value || 1500);
+  let timeout = Math.max(200, +$('timeout').value || 1500);
   const path = '/' + $('path').value.trim().replace(/^\/+/, '');
   const badPort = !ports.length || ports.some(p => !/^\d+$/.test(p) || p < 1 || p > 65535);
   const badNet = !nets.length || nets.some(n => !PRIVATE.test(n) || n.split('.').some(x => x > 255));
@@ -96,12 +144,17 @@ async function scan(retried) {
   for (const n of nets) for (const p of ports) for (let i = 1; i < 255; i++) all.push(`${n}.${i}:${p}`);
   // 上次找到的地址排最前，通常瞬间命中
   const last = (saved.last || []).filter(h => all.includes(h));
-  const targets = [...new Set([...last, ...all])];
+  let targets = [...new Set([...last, ...all])];
+  const total = targets.length;
   $('bar').max = targets.length;
   $('bar').value = 0;
 
   const asked = perm?.state === 'prompt';
+  const stat = { fetchOk: [], fetchErr: [], imgOk: [], imgErr: [], timeout: 0 }; // 只用于日志
+  const began = Date.now();
+  log(`扫描开始${retried ? '（授权后重扫）' : ''} 网段=${nets} 端口=${ports} 超时=${timeout} 权限=${perm?.state ?? '查不到'} 共${targets.length}个`);
   const hits = new Set(), fast = new Map(); // fast：很快报错的地址 → 耗时
+  let slow = []; // 超时的地址
   let done = 0, found = 0, next = 0;
   const showStatus = () => {
     $('bar').value = done;
@@ -128,6 +181,7 @@ async function scan(retried) {
   function hit(host) {
     if (current !== run || hits.has(host)) return;
     hits.add(host);
+    log(`找到 ${host}`);
     found++;
     remember(host);
     const url = addLink(host);
@@ -154,21 +208,28 @@ async function scan(retried) {
       const settle = () => { if (!--pending) close(); };
       run.ctl.signal.addEventListener('abort', close);
       const hardLimit = setTimeout(close, 60000);
+      const ms = () => Math.round(performance.now() - start);
       const timer = setTimeout(() => {
+        stat.timeout++;
+        slow.push(host);
         // 还没授权时不能中断请求，否则会打断正在等用户点“允许”的那一个
         if (perm?.state === 'granted') close();
         release();
       }, timeout);
-      img.onload = () => { hit(host); close(); };
+      img.onload = () => { stat.imgOk.push([host, ms()]); hit(host); close(); };
       img.onerror = () => {
-        const ms = Math.round(performance.now() - start);
-        if (ms < FAST) fast.set(host, ms);
+        stat.imgErr.push([host, ms()]);
+        if (ms() < FAST) fast.set(host, ms());
         settle();
       };
       img.fetchPriority = 'high'; // 低优先级图片会被 Chrome 排队，计时就不准了
       img.src = `http://${host}/favicon.ico?${Date.now()}`;
       fetch(`http://${host}/`, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: ctl.signal })
-        .then(() => { hit(host); close(); }, settle);
+        .then(() => { stat.fetchOk.push([host, ms()]); hit(host); close(); }, e => {
+          if (closed) return; // 是我们自己中断的
+          stat.fetchErr.push([host, ms(), `${e.name}: ${e.message}`]);
+          settle();
+        });
     });
   }
 
@@ -182,6 +243,19 @@ async function scan(retried) {
   showStatus();
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
   if (current !== run) return;
+
+  // 并发高时偶尔会漏掉在线的设备：没找到就把超时的地址放慢再扫一遍
+  if (!found && slow.length && perm?.state !== 'prompt') {
+    log(`第一遍没找到，放慢补扫 ${slow.length} 个超时的地址`);
+    targets = slow;
+    slow = [];
+    timeout *= 2;
+    done = next = 0;
+    $('bar').max = targets.length;
+    showStatus();
+    await Promise.all(Array.from({ length: CONCURRENCY / 2 }, worker));
+    if (current !== run) return;
+  }
 
   // 权限弹窗可能还开着：等用户选择，再留一点时间让挂起的请求返回
   if (perm?.state === 'prompt') {
@@ -197,8 +271,14 @@ async function scan(retried) {
   // 等授权时的耗时不准，刚授权又没找到就再扫一遍
   if (asked && perm.state === 'granted' && !found && !retried) { stop(); return scan(true); }
   stop();
+  const brief = list => list.length + '个 ' + list.sort((a, b) => a[1] - b[1]).slice(0, 12).map(([h, ms]) => `${h}=${ms}ms`).join(' ');
+  log(`扫描结束 用时${((Date.now() - began) / 1000).toFixed(1)}s 权限=${perm?.state ?? '查不到'} 超时${stat.timeout}个`);
+  log(`  fetch成功 ${brief(stat.fetchOk)}`);
+  log(`  fetch报错 ${brief(stat.fetchErr)} ${[...new Set(stat.fetchErr.map(x => x[2]))].join(' / ')}`);
+  log(`  图片成功 ${brief(stat.imgOk)}`);
+  log(`  图片报错 ${brief(stat.imgErr)}`);
   const maybe = [...fast].filter(([h]) => !hits.has(h)).sort((a, b) => a[1] - b[1]);
-  const blocked = maybe.length > targets.length / 2; // 几乎全都瞬间报错，是浏览器拦的
+  const blocked = maybe.length > total / 2; // 几乎全都瞬间报错，是浏览器拦的
   if (!blocked) for (const [h, ms] of maybe) addLink(h, `（可能，${ms}ms）`);
   $('status').textContent = found ? `扫描完成，找到 ${found} 个。`
     : blocked ? '请求被浏览器拦了，没有发出去。请检查局域网权限。'
@@ -212,18 +292,70 @@ $('go').onclick = () => {
   else scan();
 };
 
-let testImg = null; // 留着引用，防止请求途中被回收
-$('test').onclick = () => {
-  save();
-  const start = performance.now(), img = testImg = new Image();
-  const show = text => { if (testImg === img) $('testStatus').textContent = text; };
-  const ms = () => Math.round(performance.now() - start);
-  show('已发起，等待结果…');
-  img.onload = () => show(`对方返回了图片，${ms()}ms`);
-  // 返回的不是图片也会走这里，所以报错不代表没送到
-  img.onerror = () => show(`已结束（onerror，${ms()}ms）。对方返回的不是图片也会这样，以对方服务上的记录为准`);
-  img.src = $('testUrl').value.trim(); // 原样发送，不加参数
+// ---- 各种访问方式的测试 ----
+// 每个方法返回结果文字；报错不代表没送到，以对方服务上的记录为准
+const event = (el, ok, bad) => new Promise(r => {
+  el.addEventListener(ok, () => r(ok));
+  el.addEventListener(bad, () => r(bad + (el.error ? ` ${el.error.code} ${el.error.message}` : '')));
+});
+const alive = []; // 留着引用，防止请求途中被回收
+const viaFetch = opt => async url => {
+  const res = await fetch(url, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', ...opt });
+  return `成功 type=${res.type} status=${res.status}`;
 };
+const METHODS = {
+  img: url => { const i = new Image(); alive.push(i); const p = event(i, 'load', 'error'); i.src = url; return p; },
+  imgHigh: url => { const i = new Image(); alive.push(i); i.fetchPriority = 'high'; const p = event(i, 'load', 'error'); i.src = url; return p; },
+  fetch: viaFetch({}),
+  fetchLocal: viaFetch({ targetAddressSpace: 'local' }),
+  fetchCors: viaFetch({ mode: 'cors' }),
+  xhr: url => { const x = new XMLHttpRequest(); const p = event(x, 'load', 'error'); x.open('GET', url); x.send(); return p; },
+  beacon: async url => `已排队=${navigator.sendBeacon(url)}（POST，没有结果）`,
+  video: url => { const v = document.createElement('video'); alive.push(v); const p = event(v, 'loadedmetadata', 'error'); v.src = url; return p; },
+  iframe: async url => {
+    const f = document.createElement('iframe');
+    f.sandbox = ''; f.hidden = true;
+    const p = event(f, 'load', 'error');
+    f.src = url;
+    document.body.append(f);
+    setTimeout(() => f.remove(), 20000);
+    return await p + '（被拦时也可能显示 load）';
+  },
+  open: async url => window.open(url, '_blank') ? '已打开新标签' : '弹窗被拦',
+};
+
+async function test(name) {
+  save();
+  const base = $('testUrl').value.trim();
+  const url = base + (base.includes('?') ? '&' : '?') + 'via=' + name;
+  const start = performance.now();
+  const ms = () => Math.round(performance.now() - start);
+  const wait = (await getPermission())?.state === 'prompt' ? 20000 : 5000; // 给点“允许”留时间
+  log(`测试 ${name} → ${url}`);
+  let result;
+  try {
+    result = await Promise.race([METHODS[name](url), new Promise(r => setTimeout(r, wait, '一直没结果'))]);
+  } catch (e) { result = `报错 ${e.name}: ${e.message}`; }
+  log(`  ${name} ${ms()}ms ${result}`);
+}
+for (const name in METHODS) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = () => test(name);
+  $('methods').append(b);
+}
+$('testAll').onclick = async () => {
+  $('testAll').disabled = true;
+  for (const name in METHODS) {
+    if (name === 'open') continue; // 会离开本页，单独点
+    await test(name);
+    await new Promise(r => setTimeout(r, 800));
+  }
+  log('全部测完（open 要单独点）');
+  $('testAll').disabled = false;
+};
+
+logEnv();
 if (query.get('go') === '1') scan();
 </script>
 </body>
