@@ -29,7 +29,7 @@ css.replaceSync(`:root {
   .recommend-list-v1, .video-pod, .bili-feed4-layout, .search-input-wrap {
     width: 100% !important; min-width: 0 !important; max-width: none !important; margin: 0 !important; box-sizing: border-box !important
   }
-  #mirror-vdcon { display: block !important; padding: ${watch ? 'calc(56.25vw + 90px)' : '92px'} 12px 24px !important }
+  #mirror-vdcon { display: block !important; padding: ${watch ? 'calc(56.25vw + 93px)' : '95px'} 12px 24px !important }
   .left-container, .right-container, .right-container-inner { position: static !important }
   .bili-header__bar { padding: 0 12px !important }
   #viewbox_report { height: auto !important; padding: 12px 0 0 !important }
@@ -50,8 +50,8 @@ css.replaceSync(`:root {
   .vui_pagenation--btns { flex-wrap: wrap; justify-content: center; gap: 8px }
 
   /* 评论平时只露一条，点了变成盖住下面的浮层（.cmt），播放条和按钮还在上面 */
-  body.cmt #commentapp { position: fixed; z-index: 1000; top: ${watch ? 'calc(56.25vw + 94px)' : '96px'}; bottom: 0; left: 0; right: 0; margin: 0 !important; padding: 12px; box-sizing: border-box; border: 1px solid #000; border-bottom: 0; border-radius: 16px 16px 0 0; background: #fff; overflow: hidden auto; overscroll-behavior: contain }
-  #cmtx { position: fixed; z-index: 1001; top: ${watch ? 'calc(56.25vw + 102px)' : '104px'}; right: 12px; width: 36px; height: 36px; padding: 0; border: 0; background: #fff; color: #000; font-size: 20px }
+  body.cmt #commentapp { position: fixed; z-index: 1000; top: ${watch ? 'calc(56.25vw + 97px)' : '99px'}; bottom: 0; left: 0; right: 0; margin: 0 !important; padding: 12px; box-sizing: border-box; border: 1px solid #000; border-bottom: 0; border-radius: 16px 16px 0 0; background: #fff; overflow: hidden auto; overscroll-behavior: contain }
+  #cmtx { position: fixed; z-index: 1001; top: ${watch ? 'calc(56.25vw + 105px)' : '107px'}; right: 12px; width: 36px; height: 36px; padding: 0; border: 0; background: #fff; color: #000; font-size: 20px }
   body:not(.cmt) #cmtx { display: none }
   body:not(.cmt) #commentapp { position: relative; height: 44px; margin: 12px 0 !important; padding: 6px 14px 0; box-sizing: border-box; border: 1px solid #000; border-radius: 22px; overflow: hidden; cursor: pointer }
   body:not(.cmt) #commentapp::after { content: '展开'; position: absolute; inset: 0; padding-right: 14px; line-height: 42px; text-align: right }   /* 盖住里面，点哪都是展开 */
@@ -60,7 +60,7 @@ css.replaceSync(`:root {
   #listen { position: fixed; z-index: 1001; top: ${watch ? 'calc(56.25vw + 46px)' : 0}; left: 0; right: 0; padding: 4px 12px 8px; box-sizing: border-box;
     display: flex; flex-wrap: wrap; gap: 8px 6px; border-bottom: 1px solid #ccc; background: #fff }
   #listen audio { width: 100%; height: 40px }
-  #listen button { flex: 1; height: 32px; padding: 0; border: 1px solid #000; border-radius: 16px; background: #fff; color: #000; font-size: 14px; white-space: nowrap }
+  #listen button { flex: 1; height: 35px; padding: 0; border: 1px solid #000; border-radius: 18px; background: #fff; color: #000; font-size: 14px; white-space: nowrap }
   ${watch ? `#playerWrap { position: fixed !important; z-index: 1002; top: 0; left: 0; margin: 0 !important }
   #playerWrap, #bilibili-player { width: 100% !important; height: calc(56.25vw + 46px) !important; min-width: 0 !important }   /* 46px：视频下面的弹幕栏 */` : '#playerWrap { display: none !important }'}
 }`);
