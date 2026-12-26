@@ -104,7 +104,7 @@
 
             /*.Modal-content > div > div:nth-child(2) > :last-child {border: 10px solid #eaeaea; margin1: 4px}*/ /* 评论加边框 */
             /*.css-5ym188 {background-color: inherit;} 模态框灰背景*/
-			.Card.ViewAll {padding: 0 20px}
+			.Card.ViewAll {padding: 0 10px}
 			
 			/*评论看完了标记
 			.Modal-content div:empty:first-child {
