@@ -28,7 +28,7 @@ css.replaceSync(`:root {
   .head-pic-area, .bottom-forum-info { padding-top: 0 !important }
   .pc-pb-box .center-content { padding: 12px 12px 0 !important }
   .pc-pb-title { min-width: 0 !important; width: auto !important }
-  .reply-area.fixed-bottom { left: 0 !important; margin: 0 !important; transform: none !important; width: 100% !important; min-width: 0 !important; box-sizing: border-box !important }
+  .reply-area.fixed-bottom { visibility: hidden !important }  /* 往下翻时吸底的回复框 */
 
   /* 顶栏：菜单、搜索框、登录 */
   .top-nav-bar { padding: 0 56px 0 12px !important; gap: 12px }  /* 右边留给浏览器的 ⋮ 按钮 */
