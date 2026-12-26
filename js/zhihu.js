@@ -128,7 +128,7 @@
 			
 			
 			.QuestionHeader-Comment {order: -1}/* 问题标题评论 */
-            .QuestionMainAction.ViewAll-QuestionMainAction {background-color: #eee; color: black}/* 查看全部回答 */
+            .QuestionMainAction.ViewAll-QuestionMainAction { border: 1px solid black; border-radius: 999px; }/* 查看全部回答 */
 			
 			
 			.Pc-word-new {display: none}/*广告*/
