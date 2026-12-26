@@ -1,13 +1,15 @@
 // ==UserScript==
 // @name         B站只听
 // @match        *://www.bilibili.com/video/*
+// @match        *://www.bilibili.com/list/*
 // @match        *://www.bilibili.com/
 // @match        *://www.bilibili.com/?*
 // @match        *://search.bilibili.com/*
+// @match        *://space.bilibili.com/*
 // @run-at       document-start
 // ==/UserScript==
-// 首页、搜索页：只调布局，两列视频。
-// 视频页：只留标题、点赞、收藏、评论、播放列表和推荐。
+// 首页、搜索页、个人主页：只调布局，两列视频。
+// 视频页、连播页（/list/，UP 主的全部投稿等）：只留标题、点赞、收藏、评论、播放列表和推荐。
 // 默认只听：不启动 B 站的播放器，只放音频流；看视频：用 B 站自己的播放器。记住上次用的是哪种，切换时网址带上 t（秒）接着放
 const watch = localStorage.watch === '1';
 
@@ -19,20 +21,21 @@ const css = new CSSStyleSheet();
 css.replaceSync(`:root {
   .left-entry, .right-entry, .video-info-meta, .video-toolbar-right, .video-coin, .video-share-wrap,
   #v_desc, .video-tag-container, .video-resource-list, .up-panel-container, .video-pod-above-modules, .ad-report,
-  .fixed-sidenav-storage, .video-note-sidebar-panel,
+  .fixed-sidenav-storage, .video-note-sidebar-panel, .video-desc-container, #danmukuBox,
   .bili-header__banner, .bili-header__channel, .header-channel, .recommended-swipe, .feed-roll-btn, .palette-button-outer, .floor-single-card,
   .feed-card:not(:has(a[href*="/video/"])),
   #biliMainHeader, #bili-header-container, .search-button, .user-video-info, .watch-more, .side-buttons-container, #biliMainFooter { display: none !important }
 
   &, * { scrollbar-width: none !important }
-  body, #app, .bili-header, .bili-header__bar, .center-search-container, .center-search__bar, #nav-searchform, #mirror-vdcon, .left-container, .right-container, .right-container-inner,
+  body, #app, .bili-header, .bili-header__bar, .center-search-container, .center-search__bar, #nav-searchform, #mirror-vdcon, .left-container, .right-container, .right-container-inner, .playlist-container--left, .playlist-container--right,
   .recommend-list-v1, .video-pod, .bili-feed4-layout, .search-input-wrap {
     width: 100% !important; min-width: 0 !important; max-width: none !important; margin: 0 !important; box-sizing: border-box !important
   }
   #mirror-vdcon { display: block !important; padding: ${watch ? 'calc(56.25vw + 93px)' : '95px'} 12px 24px !important }
-  .left-container, .right-container, .right-container-inner { position: static !important }
+  .left-container, .right-container, .right-container-inner, .playlist-container--left, .playlist-container--right { position: static !important; padding: 0 !important }
   .bili-header__bar { padding: 0 12px !important }
-  #viewbox_report { height: auto !important; padding: 12px 0 0 !important }
+  #viewbox_report, .video-info-container { height: auto !important; padding: 12px 0 0 !important }
+  .video-info-title { margin: 0 !important }
   .video-title { white-space: normal !important; height: auto !important }
 
   /* 首页、搜索页：两列视频 */
@@ -47,6 +50,25 @@ css.replaceSync(`:root {
   .video-list { margin: 0 -6px !important }
   .video-list > * { flex: 0 0 50% !important; max-width: 50% !important; padding: 0 6px !important; box-sizing: border-box }
   .bili-video-card__stats { overflow: hidden }
+
+  /* 个人主页 */
+  .space-home .aside, .upload-sidenav, .nav-bar__main-right, .message-btn { display: none !important }
+  .upinfo, .nav-bar__main, .space-main, .space-home, .space-home .content, .space-upload, .upload-content { width: 100% !important; min-width: 0 !important; margin: 0 !important; box-sizing: border-box }
+  .upinfo, .nav-bar__main, .space-main { padding: 0 12px !important }
+  .upinfo__main { flex: 1; min-width: 0 }
+  .upinfo-detail { min-width: 0; overflow: hidden }
+  .nickname { white-space: nowrap }
+  .space-follow-btn { width: 88px !important }
+  .nav-bar, .nav-bar__main, .nav-bar__main-left, .section-wrap__header { height: auto !important }
+  .nav-bar__main-left, .section-wrap__header, .video-header__top, .video-header__bottom .breadcrumb { flex-wrap: wrap; gap: 8px }
+  .nav-bar__main-left { width: 100%; padding-bottom: 8px }
+  .nav-tab { height: 48px !important }
+  .nav-search { flex: 1 0 100%; margin: 0 !important }
+  .nav-search-input { width: 100% !important; box-sizing: border-box }
+  .radio-filter { margin: 0 !important }
+  .space-main { margin-top: 12px !important }
+  .upload-video-card, .upload-video-card > * { width: 100% !important; max-width: none !important }
+  .space-main .items, .space-main .video-list { grid-template-columns: 1fr 1fr !important; gap: 12px !important }
   .vui_pagenation--btns { flex-wrap: wrap; justify-content: center; gap: 8px }
 
   /* 评论平时只露一条，点了变成盖住下面的浮层（.cmt），播放条和按钮还在上面 */
@@ -97,10 +119,13 @@ const api = async path => {
   return j.data;
 };
 
-const vid = () => location.pathname.split('/')[2];   // 网址里的视频编号
+// 网址里的视频编号：视频页在路径里，连播页在参数里（刚打开时可能还没有）
+const list = location.pathname.startsWith('/list/');
+const param = k => new URLSearchParams(location.search).get(k);
+const vid = () => list ? param('bvid') : location.pathname.split('/')[2];
 
 addEventListener('DOMContentLoaded', () => {
-  if (!location.pathname.startsWith('/video/')) return;
+  if (!list && !location.pathname.startsWith('/video/')) return;
   document.body.insertAdjacentHTML('beforeend', `<div id="listen">${watch ? '' : '<audio controls></audio>'}
     <button>−15</button><button>+15</button><button>1x</button><button>${watch ? '只听' : '看视频'}</button><button>App</button></div><button id="cmtx">✕</button>`);
   const media = () => document.querySelector(watch ? '#playerWrap video' : '#listen audio');
@@ -145,17 +170,17 @@ addEventListener('DOMContentLoaded', () => {
   const audio = media();
   let now = '', last = 0, pages = [];
   const load = async () => {
-    const id = vid(), p = new URLSearchParams(location.search).get('p') || 1;
-    if (now === id + p) return;
+    const id = vid(), p = param('p') || 1;
+    if (!id || now === id + p) return;
     now = id + p;
     audio.pause();
     const key = /^av/i.test(id) ? 'aid=' + id.slice(2) : 'bvid=' + id;
     const v = await api('web-interface/view?' + key);
     pages = v.pages;
     const cid = (pages[p - 1] || pages[0]).cid;
-    const list = (await api(`player/playurl?${key}&cid=${cid}&fnval=16`)).dash.audio;
+    const streams = (await api(`player/playurl?${key}&cid=${cid}&fnval=16`)).dash.audio;
     if (now !== id + p) return;   // 等的时候又换了视频
-    audio.src = (list.find(a => a.id === 30232) || list[0]).baseUrl;   // 30232：约 100kbps
+    audio.src = (streams.find(a => a.id === 30232) || streams[0]).baseUrl;   // 30232：约 100kbps
     audio.play().catch(() => {});   // 不让自动播放就等手点
   };
   // 声音地址约两小时过期：出错就重新取一次，从原来的位置接着放
@@ -167,18 +192,18 @@ addEventListener('DOMContentLoaded', () => {
     await load();
     audio.currentTime = t;
   };
-  load().then(() => { audio.currentTime = new URLSearchParams(location.search).get('t') || 0; });
+  load().then(() => { audio.currentTime = param('t') || 0; });
   navigation.addEventListener('currententrychange', load);
   // 放完接着放列表里的下一个
   audio.onended = () => document.querySelector(
-    `.video-pod__item.active, .video-pod__item[data-key="${vid()}"]`)?.nextElementSibling?.click();
+    `.video-pod__item.active, .video-pod__item[data-key="${vid()}"], .action-list-item-wrap[data-key="${vid()}"]`)?.nextElementSibling?.click();
 
   // 切视频：没有播放器，B 站自己切不动。同一个视频的选集只换网址里的 p（上面会跟着换声音），别的视频直接打开
   addEventListener('click', e => {
-    const item = e.target.closest('.video-pod__item'), key = item?.dataset.key;
+    const item = e.target.closest('.video-pod__item, .action-list-item-wrap'), key = item?.dataset.key;
     const p = pages.findIndex(x => x.cid == key) + 1;
     if (p) return history.pushState({ ...history.state, cmt: 0 }, '', '?p=' + p);
-    const url = item ? /^BV/.test(key) && '/video/' + key : e.target.closest('.rec-list > *, .next-play')?.querySelector('a[href*="/video/"]')?.href;
+    const url = item ? /^BV/.test(key) && (list ? '?sort_field=' + (param('sort_field') || '') + '&bvid=' : '/video/') + key : e.target.closest('.rec-list > *, .next-play, .recommend-video-card')?.querySelector('a[href*="/video/"]')?.href;
     if (!url) return;
     e.preventDefault();
     e.stopImmediatePropagation();
