@@ -49,9 +49,10 @@ css.replaceSync(`:root {
   .bili-video-card__stats { overflow: hidden }
   .vui_pagenation--btns { flex-wrap: wrap; justify-content: center; gap: 8px }
 
-  /* 默认是简介：标题、点赞、列表、推荐，评论只露一条；点了换成评论（.cmt），只剩评论 */
-  body.cmt .right-container, body.cmt #viewbox_report, body.cmt .video-toolbar-container { display: none !important }
-  body.cmt #commentapp { margin-top: 12px !important; overflow-x: clip }   /* 超宽的东西会把手机页面撑大，固定的顶栏就跟着滚走了 */
+  /* 评论平时只露一条，点了变成盖住下面的浮层（.cmt），播放条和按钮还在上面 */
+  body.cmt #commentapp { position: fixed; z-index: 1000; top: ${watch ? 'calc(56.25vw + 102px)' : '104px'}; bottom: 0; left: 0; right: 0; margin: 0 !important; padding: 12px; box-sizing: border-box; border: 1px solid #000; border-bottom: 0; border-radius: 16px 16px 0 0; background: #fff; overflow: hidden auto; overscroll-behavior: contain }
+  #cmtx { position: fixed; z-index: 1001; top: ${watch ? 'calc(56.25vw + 110px)' : '112px'}; right: 12px; width: 36px; height: 36px; padding: 0; border: 0; background: #fff; color: #000; font-size: 20px }
+  body:not(.cmt) #cmtx { display: none }
   body:not(.cmt) #commentapp { position: relative; height: 44px; margin: 12px 0 !important; padding: 6px 14px 0; box-sizing: border-box; border: 1px solid #000; border-radius: 22px; overflow: hidden; cursor: pointer }
   body:not(.cmt) #commentapp::after { content: '展开'; position: absolute; inset: 0; padding-right: 14px; line-height: 42px; text-align: right }   /* 盖住里面，点哪都是展开 */
 
@@ -65,7 +66,7 @@ css.replaceSync(`:root {
 }`);
 document.adoptedStyleSheets.push(css);
 
-// 评论组件内部（shadow DOM）：头像两边、每条上下少留空；操作按钮一行放得下，“回复”不折行；关掉往上划时弹出来的回复框
+// 评论组件内部（shadow DOM）：头像两边、每条上下少留空；操作按钮一行放得下，“回复”不折行
 const inner = new CSSStyleSheet();
 inner.replaceSync(`
   :host(bili-comment-renderer) #body { padding: 10px 0 0 52px !important }
@@ -78,11 +79,14 @@ inner.replaceSync(`
   #more { margin-right: 0 !important }
   #user-avatar { left: 0 !important }
   div#user-avatar { width: 52px !important; justify-content: flex-start !important }
-  #comment-area { width: calc(100% - 52px) !important }`);
+  #comment-area { width: calc(100% - 52px) !important }
+  /* 往下翻时 B 站会把输入框搬出来固定在屏幕底部：让它留在原处 */
+  .bili-comments-bottom-fixed-wrapper { position: static !important; width: auto !important }
+  .bili-comments-bottom-fixed-wrapper > div { padding: 0 !important; border: 0 !important }
+  #commentbox:not(:has(*)) { display: none !important }`);
 const attach = Element.prototype.attachShadow;
 Element.prototype.attachShadow = function (init) {
   const shadow = attach.call(this, init);
-  if (this.localName === 'bili-comments') this.setAttribute('fixed-comment-box', 'false');
   if (/^bili-comment(-box|(s-header|-thread|-replies|-action-buttons)?-renderer)$/.test(this.localName)) queueMicrotask(() => shadow.adoptedStyleSheets.push(inner));
   return shadow;
 };
@@ -98,9 +102,9 @@ const vid = () => location.pathname.split('/')[2];   // 网址里的视频编号
 addEventListener('DOMContentLoaded', () => {
   if (!location.pathname.startsWith('/video/')) return;
   document.body.insertAdjacentHTML('beforeend', `<div id="listen">${watch ? '' : '<audio controls></audio>'}
-    <button>−15</button><button>+15</button><button>1x</button><button>评论</button><button>${watch ? '只听' : '看视频'}</button><button>App</button></div>`);
+    <button>−15</button><button>+15</button><button>1x</button><button>${watch ? '只听' : '看视频'}</button><button>App</button></div><button id="cmtx">✕</button>`);
   const media = () => document.querySelector(watch ? '#playerWrap video' : '#listen audio');
-  const [back, fwd, rate, tab, mode, app] = document.querySelectorAll('#listen button');
+  const [back, fwd, rate, mode, app] = document.querySelectorAll('#listen button');
   back.onclick = () => { media().currentTime -= 15; };
   fwd.onclick = () => { media().currentTime += 15; };
   const rates = [1, 1.25, 1.5, 2];
@@ -109,14 +113,23 @@ addEventListener('DOMContentLoaded', () => {
     m.defaultPlaybackRate = m.playbackRate = r;
     rate.textContent = r + 'x';
   };
-  tab.onclick = () => {
-    tab.textContent = document.body.classList.toggle('cmt') ? '简介' : '评论';
-    scrollTo({ top: 0, behavior: 'instant' });
+  // 打开评论时加一条历史记录，按返回就是关掉它
+  const sync = () => {
+    document.body.classList.toggle('cmt', !!history.state?.cmt);
+    document.querySelector('#commentapp').scrollTop = 0;
   };
+  addEventListener('popstate', sync);
   addEventListener('click', e => {
-    if (e.target.id === 'commentapp') tab.click();
+    if (e.target.id !== 'commentapp' || history.state?.cmt) return;
+    history.pushState({ ...history.state, cmt: 1 }, '');
+    sync();
   });
+  cmtx.onclick = () => history.state?.cmt ? history.back() : sync();
   mode.onclick = () => {
+    if (history.state?.cmt) {   // 先关评论，免得多留一条记录
+      addEventListener('popstate', mode.onclick, { once: true });
+      return history.back();
+    }
     localStorage.watch = watch ? 0 : 1;
     const u = new URL(location.href);
     u.searchParams.set('t', Math.floor(media()?.currentTime || 0));
@@ -163,7 +176,7 @@ addEventListener('DOMContentLoaded', () => {
   addEventListener('click', e => {
     const item = e.target.closest('.video-pod__item'), key = item?.dataset.key;
     const p = pages.findIndex(x => x.cid == key) + 1;
-    if (p) return history.pushState(history.state, '', '?p=' + p);
+    if (p) return history.pushState({ ...history.state, cmt: 0 }, '', '?p=' + p);
     const url = item ? /^BV/.test(key) && '/video/' + key : e.target.closest('.rec-list > *, .next-play')?.querySelector('a[href*="/video/"]')?.href;
     if (!url) return;
     e.preventDefault();
