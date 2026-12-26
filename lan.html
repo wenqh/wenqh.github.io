@@ -7,6 +7,7 @@
   点服务名  先试上次的 IP，通就打开；不通就扫网段，扫到第一台马上打开
   重找      不用上次的 IP，扫整个网段，扫到一台列一台，随时可点（打开错了时用）
   改/添加   在原位展开输入框，再点一次收起。保存后直接开扫并打开（只改名字不扫）；名称不填就用端口+路径
+  只打开    临时用，不存进列表
 
 【怎么扫】find() 是主流程，scan() 扫网段，probe() 判断单个地址
   1. 用 new Image() 加载 /favicon.ico：加载成功就是有服务；超时就是没设备
@@ -62,7 +63,7 @@ details{margin-top:28px;border-top:1px solid #000;padding-top:10px}
   <form id="form" autocomplete="off" hidden>
     <label>端口和路径，也可以粘贴完整网址<input id="addr" placeholder="8080/path" autocapitalize="off" spellcheck="false" enterkeyhint="go"></label>
     <label>名称，可不填<input id="name" enterkeyhint="go"></label>
-    <div class="row"><button id="save">保存</button><button type="button" id="back">取消</button><button type="button" id="del">删除</button></div>
+    <div class="row"><button id="save">保存</button><button type="button" id="once">只打开</button><button type="button" id="back">取消</button><button type="button" id="del">删除</button></div>
   </form>
   <div id="status" role="status"></div>
   <div id="choices"></div>
@@ -301,6 +302,7 @@ function edit(s, anchor) {
   $('name').value = s?.name ?? '';
   $('addr').value = s ? s.port + s.path : '';
   $('del').hidden = !s;
+  $('once').hidden = !!s;
   anchor.after(form);
   form.hidden = false;
   $('save').textContent = s ? '保存' : '保存并打开';
@@ -324,6 +326,12 @@ $('del').onclick = () => {
   data.services = data.services.filter(x => x !== editing);
   save();
   render();
+};
+// 临时用：不存进列表；输入框留着，想存还能再点保存
+$('once').onclick = () => {
+  const r = parse($('addr').value);
+  if (!r) return alert('端口和路径不对，例如 8080/path');
+  find({ name: r.port + r.path, ...r });
 };
 form.onsubmit = e => {
   e.preventDefault();
