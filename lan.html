@@ -62,7 +62,7 @@ form{margin:10px 0 18px;padding:0 12px 12px;border:1px dashed #000;border-radius
     <button type="button" id="again"><svg><use href="#i-find"/></svg>重找</button>
     <button type="button" id="del"><svg><use href="#i-del"/></svg>删除</button>
   </div>
-  <small id="tip">现在加书签，以后点书签直接打开</small>
+  <small id="tip">现在加书签或添加到主屏幕，以后点它直接打开</small>
 </form>
 <div id="status" role="status"></div>
 <div id="choices"></div>
@@ -198,10 +198,28 @@ async function check() {
   if (state.size && form.hidden) render(); // 都测完再一次刷新；正在输入就不刷
 }
 
+// 桌面图标：黑底白字，取名称第一个字
+function drawIcon(name) {
+  const c = el('canvas', { width: 192, height: 192 }), g = c.getContext('2d');
+  g.fillRect(0, 0, 192, 192);
+  g.fillStyle = '#fff';
+  g.font = 'bold 116px sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText([...name][0].toUpperCase(), 96, 102);
+  return c.toDataURL();
+}
+
 // 地址栏和标题换成某个服务的，方便加书签；不传就换回来
+// “添加到主屏幕”会丢掉 ?go=，所以用 manifest 写明启动网址、名称和图标
 function setLink(s) {
   history.replaceState(null, '', location.pathname + (s ? '?go=' + encodeURIComponent(s.port + s.path).replaceAll('%2F', '/') : ''));
   document.title = s ? s.name : '我的服务';
+  $('manifest')?.remove();
+  if (!s) return;
+  const manifest = { name: s.name, short_name: s.name, id: location.href, start_url: location.href, scope: location.origin + location.pathname,
+    display: 'browser', icons: [{ src: drawIcon(s.name), sizes: '192x192', type: 'image/png' }] };
+  document.head.append(el('link', { id: 'manifest', rel: 'manifest', href: 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(manifest)) }));
 }
 
 // 重画列表，同时收起输入框
