@@ -2,11 +2,11 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>我的服务</title>
+<title>我的书签</title>
 <!--
 给局域网里的服务存“端口+路径”，IP 会变，点名字自动扫到并打开。手机墨水屏用，纯黑白、无动画。
 
-打开页面：只试各服务上次的 IP，通的打勾，不通标“失效”，不扫别的
+打开页面：只试各服务上次的 IP，通的打 ✓，不通打 ×，不扫别的
 点名字：  上次的 IP 通就打开；不通就扫网段，只有一台直接打开，多台列出来选
 铅笔：    原位展开，再点收起。重找 = 进错设备时扫整个网段来选
 书签：    lan.html?go=9978/（端口+路径，没存过的也行）。展开铅笔时地址栏就是它，趁这时加书签
@@ -214,7 +214,7 @@ function drawIcon(name) {
 // “添加到主屏幕”会丢掉 ?go=，所以用 manifest 写明启动网址、名称和图标
 function setLink(s) {
   history.replaceState(null, '', location.pathname + (s ? '?go=' + encodeURIComponent(s.port + s.path).replaceAll('%2F', '/') : ''));
-  document.title = s ? s.name : '我的服务';
+  document.title = s ? s.name : '我的书签';
   $('manifest')?.remove();
   if (!s) return;
   const manifest = { name: s.name, short_name: s.name, id: location.href, start_url: location.href, scope: location.origin + location.pathname,
@@ -229,7 +229,7 @@ function render() {
   $('add').after(form); // 它可能插在列表里，先挪出来
   $('list').replaceChildren(...data.services.map(s => el('div', { className: 'row' },
     el('button', { className: 'main', onclick: () => find(s) },
-      el('b', {}, state.get(s) ? icon('ok') : state.get(s) === false ? '失效 ' : '', s.name),
+      el('b', {}, state.get(s) ? icon('ok') : state.get(s) === false ? icon('del') : '', s.name),
       el('small', {}, `${s.ip}:${s.port}${s.path}`)),
     el('button', { ariaLabel: '改', onclick: e => edit(s, e.currentTarget.parentNode) }, icon('edit')))));
   $('nets').value = data.nets;
