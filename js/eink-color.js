@@ -41,7 +41,7 @@
         const [ty, ta] = lum(cs.color);
         if (ta > 0) set.push(['color', ink(ty)]);
         const [fy, fa] = lum(cs.webkitTextFillColor);
-        if (fa > 0) set.push(['-webkit-text-fill-color', ink(fy)]);   // 透明的是渐变文字，不动
+        if (fa > 0 && cs.webkitTextFillColor !== cs.color) set.push(['-webkit-text-fill-color', ink(fy)]);   // 网页单独设过才改：写了会传给里面后加载的白字，把它们变黑；透明的是渐变文字，不动
         const [by, ba] = lum(cs.backgroundColor);
         if (ba > 0.1 && by < 250) {
             const r = el.getBoundingClientRect();
