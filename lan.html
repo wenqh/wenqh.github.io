@@ -1,105 +1,85 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<!--
-我的服务：给局域网里的服务存“端口+路径”，IP 会变，点一下自动扫到并打开。放在 GitHub Pages，手机（墨水屏）上用。
-
-【操作】核心：点名字就行
-  打开页面  检测各服务上次的 IP，通的打勾，不通标“失效”
-  点名字    先试上次的 IP，通就打开；不通就扫网段，扫到第一台再等 0.5 秒，只有一台就打开，多台就列出来选
-  改/添加   在原位展开输入框，再点一次收起。保存后直接开扫（只改名字不扫）；名称不填就用端口+路径
-  改里的重找 进错设备时用：扫整个网段（上次的 IP 排最前），扫到一台列一台，随时可点；扫完只有一台就直接打开
-  只打开    临时用，不存进列表
-  书签      lan.html?go=9978/ 直接打开，go 后面是端口+路径，没存过的也行。
-            点“改”展开时地址栏会变成这个网址，趁这时加书签（带 go 的页面一打开就跳走，来不及加）
-
-【怎么扫】find() 是主流程，probe() 判断单个地址
-  1. 用 new Image() 加载 /favicon.ico：加载成功就是有服务；超时就是没设备
-  2. 很快报错时分不清是“没有图标”还是“端口没开”，再发 HEAD 和 POST，有任何响应就算有服务，
-     都没响应就不算（试过列成“不确定”，基本都是误判）
-  3. 一台都没找到就放慢再扫一遍，因为并发高时偶尔会漏
-
-【不要改掉的地方，都是踩过的坑】
-  - 不能只用 fetch GET：安卓 Chrome 159 授权了局域网也全部失败，图片和 POST 才能通
-  - 只探测 /favicon.ico，不要拿服务的路径去试：有的路径（如 /rdp）一访问就会执行操作
-  - 图片要设 fetchPriority=high，否则会排队，按耗时判断就不准
-  - 没授权时不能让请求很快超时，会打断授权弹窗，所以有 askPermission()
-  - 不扫 .1：那是路由器，常常也开着 8080
-  - 跨域读不到内容和状态码，只能知道“有响应”，认不出是哪个服务
-
-【数据】localStorage 的 lan-services：{nets:'192.168.1', services:[{name, port, path, ip}]}
-  默认服务写在脚本开头的 data 里，只在第一次打开时生效
-【排错】页面底部“设置和日志”里有每次扫描的记录，可以复制
--->
-<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>我的服务</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5'/%3E%3Cpath d='M6 8h12M6 12h12M6 16h12' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
+<!--
+给局域网里的服务存“端口+路径”，IP 会变，点名字自动扫到并打开。手机墨水屏用，纯黑白、无动画。
+
+打开页面：只试各服务上次的 IP，通的打勾，不通标“失效”，不扫别的
+点名字：  上次的 IP 通就打开；不通就扫网段，只有一台直接打开，多台列出来选
+铅笔：    原位展开，再点收起。重找 = 进错设备时扫整个网段来选
+书签：    lan.html?go=9978/（端口+路径，没存过的也行）。展开铅笔时地址栏就是它，趁这时加书签
+
+踩过的坑：
+- 安卓 Chrome 授权后 fetch GET 仍全部失败，只有图片、HEAD/POST 能用，所以先用图片探测
+- 图片很快报错分不清“没图标”和“端口没开”（手机上被拒绝只要几十毫秒），要再用 HEAD/POST 确认
+- 只探测 /favicon.ico，别拿服务的路径去试：有的路径（如 /rdp）一访问就会执行操作
+- 图片要设 fetchPriority=high，否则会排队超时
+- Chrome 总共只有 256 个连接，扫过的空 IP 会占着一阵（Windows 约 21 秒），这时马上扫另一个服务可能扫不到，等一下再点
+- 不扫 .1：路由器常常也开着 8080
+-->
 <style>
-/* 墨水屏用：纯黑白，没有灰色、阴影和动画，扫描时不刷进度 */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 [hidden]{display:none!important}
 body{margin:0 auto;max-width:480px;padding:16px;background:#fff;color:#000;font:18px/1.4 sans-serif}
-button,input,textarea{margin:0;font:inherit;color:#000;background:#fff;border:1px solid #000;border-radius:8px;outline:0}
-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:50px;padding:0 14px}
-/* 图标用粗线 SVG：emoji 是彩色的，墨水屏上会糊；字符图标各手机字体不一样 */
-svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+button,input{font:inherit;color:#000;background:#fff;border:1px solid #000;border-radius:8px;outline:0}
+button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:50px;padding:0 14px}
 button:active{background:#000;color:#fff}
-.row{display:flex;gap:8px;margin-top:10px}
-.row>*{flex:none}
-.row .main{display:block;flex:1;min-width:0;padding:10px 14px;text-align:left;border-width:2px}
-.main *{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.main svg{display:inline-block;margin-right:6px;vertical-align:-3px}
-small{font-size:14px}
-#tip{display:block;margin-top:10px}
-#status{margin-top:16px;font-weight:bold}
-#choices button{display:block;width:100%;margin-top:10px;padding:10px 14px;text-align:left}
-label{display:block;margin-top:14px;font-size:15px}
-input,textarea{display:block;width:100%;margin-top:4px;padding:0 12px}
-input{height:48px;font-size:18px}
+input{display:block;width:100%;height:48px;margin-top:4px;padding:0 12px}
 input:focus{border-width:2px}
-textarea{height:220px;padding:8px;font:12px/1.5 monospace}
-#add{width:100%;margin-top:10px}
+label{display:block;margin-top:14px;font-size:15px}
+small{display:block;font-size:14px}
+svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.row{display:flex;gap:8px;margin-top:10px}
+.main{display:block;flex:1;min-width:0;padding:10px 14px;text-align:left;border-width:2px}
+.main>*{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.main svg{margin-right:6px;vertical-align:-3px}
 form{margin:10px 0 18px;padding:0 12px 12px;border:1px dashed #000;border-radius:8px}
-details{margin-top:28px;border-top:1px solid #000;padding-top:10px}
+#add,#choices button{width:100%;margin-top:10px}
+#once{border:0;text-decoration:underline;text-underline-offset:5px}
+#tip{margin-top:10px}
+#status{margin-top:16px;font-weight:bold}
+#net{margin-top:32px}
 </style>
-</head>
-<body>
-  <svg hidden>
-    <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
-    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></symbol>
-    <symbol id="i-ok" viewBox="0 0 24 24"><path d="M4 13l5 5L20 6"/></symbol>
-    <symbol id="i-open" viewBox="0 0 24 24"><path d="M4 12h16M13 5l7 7-7 7"/></symbol>
-    <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol>
-    <symbol id="i-del" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
-    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></symbol>
-  </svg>
-  <div id="list"></div>
-  <button id="add"><svg><use href="#i-add"/></svg>添加</button>
-  <form id="form" autocomplete="off" hidden>
-    <label>端口和路径，也可以粘贴完整网址<input id="addr" placeholder="8080/path" autocapitalize="off" spellcheck="false" enterkeyhint="go"></label>
-    <label>名称，可不填<input id="name" enterkeyhint="go"></label>
-    <div class="row"><button id="save"><svg><use href="#i-ok"/></svg><span id="saveText">保存</span></button><button type="button" id="once"><svg><use href="#i-open"/></svg>只打开</button><button type="button" id="again"><svg><use href="#i-find"/></svg>重找</button><button type="button" id="del"><svg><use href="#i-del"/></svg>删除</button></div>
-    <small id="tip">现在加书签，以后点书签直接打开</small>
-  </form>
-  <div id="status" role="status"></div>
-  <div id="choices"></div>
-  <details>
-    <summary>设置和日志</summary>
-    <label>网段前三段，多个用逗号分隔<input id="nets" autocomplete="off"></label>
-    <label>日志<textarea id="log" readonly></textarea></label>
-    <div class="row"><button id="copy"><svg><use href="#i-copy"/></svg>复制日志</button></div>
-  </details>
+
+<svg hidden>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><path d="M4 13l5 5L20 6"/></symbol>
+  <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol>
+  <symbol id="i-del" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+</svg>
+
+<div id="list"></div>
+<button id="add"><svg><use href="#i-add"/></svg>添加</button>
+<form id="form" autocomplete="off" hidden>
+  <label>端口和路径，也可以粘贴完整网址<input id="addr" placeholder="8080/path" autocapitalize="off" spellcheck="false" enterkeyhint="go"></label>
+  <label>名称，可不填<input id="name" enterkeyhint="go"></label>
+  <div class="row">
+    <button><svg><use href="#i-ok"/></svg><span id="saveText"></span></button>
+    <button type="button" id="once">打开</button>
+    <button type="button" id="again"><svg><use href="#i-find"/></svg>重找</button>
+    <button type="button" id="del"><svg><use href="#i-del"/></svg>删除</button>
+  </div>
+  <small id="tip">现在加书签，以后点书签直接打开</small>
+</form>
+<div id="status" role="status"></div>
+<div id="choices"></div>
+<label id="net">网段，多个用逗号分隔<input id="nets" autocomplete="off"></label>
 
 <script>
-const $ = id => document.getElementById(id);
-const KEY = 'lan-services';
-const TIMEOUT = 1500, FAST = 1000, CONCURRENCY = 80;
-const NET = /^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01])|127\.0)\.\d{1,3}$/;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const netOf = ip => ip.slice(0, ip.lastIndexOf('.'));
+const $ = id => document.getElementById(id), form = $('form');
+const LAN = /^(10|127|192\.168|172\.(1[6-9]|2\d|3[01]))\./;
+const show = text => $('status').textContent = text;
+const icon = name => document.createRange().createContextualFragment(`<svg><use href="#i-${name}"/></svg>`);
+const el = (tag, props, ...children) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+};
 
-// 服务 {name 名称, port 端口, path 路径, ip 上次的地址}
+// 预设，只在第一次打开时生效；ip 是上次的地址
 let data = {
   nets: '192.168.1',
   services: [
@@ -108,272 +88,190 @@ let data = {
     { name: '手机屏幕', port: '8080', path: '/view', ip: '' },
   ],
 };
-try { data = JSON.parse(localStorage.getItem(KEY)) || data; } catch {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { alert('保存失败'); } };
+data = JSON.parse(localStorage.getItem('lan-services')) || data;
+const save = () => localStorage.setItem('lan-services', JSON.stringify(data));
 
-function log(text) { $('log').value += `${new Date().toLocaleTimeString('zh-CN', { hour12: false })} ${text}\n`; }
-
-function el(tag, props, ...children) {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...children);
-  return e;
-}
-
-function icon(name) {
-  const t = document.createElement('template');
-  t.innerHTML = `<svg><use href="#i-${name}"/></svg>`;
-  return t.content.firstChild;
-}
-
-// ---------------- 探测 ----------------
+// ---- 查找 ----
 let run = new AbortController(); // 当前这次查找，abort() 就停止
 
-// 加载一张图片，返回 {ok, ms}；超时 ok 为 null
-function image(url, timeout, signal) {
-  return new Promise(resolve => {
-    const img = new Image(), start = performance.now();
-    const end = ok => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', stop);
-      img.onload = img.onerror = null;
-      img.src = '';
-      resolve({ ok, ms: Math.round(performance.now() - start) });
-    };
-    const stop = () => end(null);
-    const timer = setTimeout(stop, timeout);
-    signal.addEventListener('abort', stop);
-    if (signal.aborted) return stop();
-    img.onload = () => end(true);
-    img.onerror = () => end(false);
-    img.fetchPriority = 'high'; // 低优先级的图片会排队，计时就不准了
-    img.src = `${url}?t=${Date.now()}`;
+// 这个地址有没有 HTTP 服务
+async function probe(host, timeout, signal) {
+  if (signal.aborted) return false;
+  const url = `http://${host}/favicon.ico?${Date.now()}`, img = new Image();
+  img.fetchPriority = 'high';
+  const result = await new Promise(done => {
+    img.onload = () => done('ok');
+    img.onerror = () => done('error');
+    setTimeout(done, timeout);
+    signal.addEventListener('abort', () => done());
+    img.src = url;
+  });
+  if (!result) img.src = ''; // 超时就断开，把连接让给别的地址
+  if (result !== 'error') return result === 'ok';
+  return new Promise(done => {
+    setTimeout(done, timeout, false);
+    Promise.any(['HEAD', 'POST'].map(method => fetch(url, { method, mode: 'no-cors', credentials: 'omit', signal })))
+      .then(() => done(true), () => done(false));
   });
 }
 
-// 有没有 HTTP 服务
-async function probe(host, timeout, signal) {
-  const icon = `http://${host}/favicon.ico`;
-  const r = await image(icon, timeout, signal);
-  if (r.ok) { log(`${host} 图标成功 ${r.ms}ms`); return true; }
-  if (r.ok === null || r.ms > FAST) return false;
-  // 很快报错：可能是没有图标，也可能是端口没开。能收到任何 HTTP 响应就算有
-  const tries = ['HEAD', 'POST'].map(method =>
-    fetch(icon, { method, mode: 'no-cors', credentials: 'omit', signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]) })
-      .then(() => method));
-  const method = await Promise.any(tries).catch(() => '');
-  if (method) log(`${host} 图标报错 ${r.ms}ms，${method} 有响应`);
-  return !!method;
-}
+// 不同版本的 Chrome 权限名不一样
+const permission = () => navigator.permissions.query({ name: 'local-network' })
+  .catch(() => navigator.permissions.query({ name: 'local-network-access' })).catch(() => null);
 
-async function getPermission() {
-  for (const name of ['local-network', 'local-network-access']) {
-    try { return await navigator.permissions.query({ name }); } catch {}
-  }
-  return null;
-}
-
-// 还没授权：先发请求引出弹窗，等用户选完再正式扫，免得超时把弹窗打断
-async function askPermission(perm, ips, port, signal) {
-  if (perm?.state !== 'prompt') return;
+// 还没授权时，先发一批不会很快超时的请求引出弹窗，等用户选完；超时会把弹窗打断
+async function askPermission(perm, hosts, signal) {
   show('请允许局域网权限');
-  const ctl = new AbortController();
-  const both = AbortSignal.any([signal, ctl.signal]);
-  await Promise.race([
-    new Promise(r => perm.addEventListener('change', r, { once: true })),
-    new Promise(r => signal.addEventListener('abort', r)),
-    ...ips.slice(0, 250).map(async ip => (await image(`http://${ip}:${port}/favicon.ico`, 20000, both)).ok || new Promise(() => {})),
-    sleep(20000),
-  ]);
-  ctl.abort();
+  const ask = new AbortController(), both = AbortSignal.any([signal, ask.signal]);
+  await new Promise(done => {
+    perm.onchange = done;
+    signal.addEventListener('abort', done);
+    setTimeout(done, 20000);
+    for (const h of hosts.slice(0, 250)) probe(h, 20000, both).then(ok => ok && done());
+  });
+  ask.abort();
+  show('正在找…');
 }
-
-// ---------------- 查找并打开 ----------------
-
-function show(text) { $('status').textContent = text; }
 
 function go(s, ip) {
   run.abort();
   s.ip = ip;
   save();
-  const url = `http://${ip}:${s.port}${s.path}`;
-  log(`打开 ${url}`);
   show('正在打开…');
-  if (s === auto) location.replace(url); // 不留历史，否则按返回又会自动跳进来
+  const url = `http://${ip}:${s.port}${s.path}`;
+  if (s === auto) location.replace(url); // 书签进来的不留历史，否则按返回又会跳进去
   else location.href = url;
 }
 
-// all：不用上次的地址，扫整个网段，列出来选
+// all：不管上次的 IP 通不通，都扫整个网段来选
 async function find(s, all) {
   run.abort();
   run = new AbortController();
   const { signal } = run, found = [];
   $('choices').replaceChildren();
   show('正在找…');
-  log(`找 ${s.name} ${s.port}${s.path} 上次=${s.ip || '无'}${all ? ' 重找' : ''}`);
-
-  if (s.ip && !all) {
-    const ok = await probe(`${s.ip}:${s.port}`, TIMEOUT, signal);
-    if (signal.aborted) return;
-    if (ok) return go(s, s.ip);
-  }
-
-  const nets = new Set(data.nets.split(','));
-  if (s.ip) nets.add(netOf(s.ip));
-  const rest = [...nets].flatMap(n => Array.from({ length: 253 }, (_, i) => `${n}.${i + 2}`)); // 不扫 .1 路由器
-  const ips = [...new Set(s.ip ? [s.ip, ...rest] : rest)]; // 上次的排最前
-  const perm = await getPermission();
-  log(`扫描 ${[...nets]} 权限=${perm?.state ?? '查不到'}`);
-  await askPermission(perm, ips, s.port, signal);
+  const ok = s.ip && !all && await probe(`${s.ip}:${s.port}`, 1500, signal);
   if (signal.aborted) return;
-  show('正在找…');
+  if (ok) return go(s, s.ip);
 
-  const settle = () => {
+  const nets = data.nets.split(/[,，\s]+/).filter(n => LAN.test(n + '.'));
+  if (s.ip) nets.push(s.ip.replace(/\.\d+$/, ''));
+  const ips = new Set(s.ip ? [s.ip] : []); // 上次的排最前
+  for (const n of nets) for (let i = 2; i < 255; i++) ips.add(`${n}.${i}`);
+
+  const perm = await permission();
+  if (perm?.state === 'prompt') await askPermission(perm, [...ips].map(ip => `${ip}:${s.port}`), signal);
+
+  const finish = () => {
     if (signal.aborted) return;
     if (found.length === 1) return go(s, found[0]);
     run.abort();
-    show(`找到 ${found.length} 台`);
+    show(found.length ? `找到 ${found.length} 台` : perm?.state === 'denied' ? '没有局域网权限' : '没找到');
   };
-  const pass = async (timeout, workers) => {
-    const queue = ips.slice();
-    await Promise.all(Array.from({ length: workers }, async () => {
+  const scan = (timeout, workers) => {
+    const queue = [...ips];
+    return Promise.all(Array.from({ length: workers }, async () => {
       while (queue.length && !signal.aborted) {
         const ip = queue.shift();
-        const ok = await probe(`${ip}:${s.port}`, timeout, signal);
-        if (!ok || signal.aborted || found.includes(ip)) continue;
+        if (!await probe(`${ip}:${s.port}`, timeout, signal) || signal.aborted) continue;
         found.push(ip);
-        if (!all && found.length === 1) { setTimeout(settle, 500); continue; }
+        if (!all && found.length === 1) { setTimeout(finish, 500); continue; } // 稍等看有没有第二台
         for (const x of found.slice($('choices').children.length)) $('choices').append(el('button', { onclick: () => go(s, x) }, x));
         show('还在找…');
       }
     }));
   };
-  await pass(TIMEOUT, CONCURRENCY);
-  if (!found.length && !signal.aborted) {
-    log('第一遍没找到，放慢再扫');
-    await pass(TIMEOUT * 2, CONCURRENCY / 2);
-  }
-  if (signal.aborted) return;
-  log(`扫完 找到=${found.join(' ') || '无'}`);
-
-  if (found.length) settle();
-  else if (perm?.state === 'denied') show('没有局域网权限');
-  else show('没找到');
+  await scan(700, 80);
+  if (!found.length) await scan(1500, 40); // 并发高时偶尔会漏，放慢再来一遍
+  finish();
 }
 
-// ---------------- 列表和编辑 ----------------
-
-const form = $('form');
+// ---- 列表和编辑 ----
 let editing = null; // 正在编辑的服务，新增时为 null
+const state = new Map(); // 服务 → 上次的 IP 通不通
 
-// 地址栏和标题换成某个服务的，方便这时加书签；不传就换回来
+async function check() {
+  const perm = await permission();
+  if (perm && perm.state !== 'granted') return; // 没授权时先不弹窗
+  await Promise.all(data.services.filter(s => s.ip).map(async s =>
+    state.set(s, await probe(`${s.ip}:${s.port}`, 1500, new AbortController().signal))));
+  if (state.size && form.hidden) render(); // 都测完再一次刷新；正在输入就不刷
+}
+
+// 地址栏和标题换成某个服务的，方便加书签；不传就换回来
 function setLink(s) {
   history.replaceState(null, '', location.pathname + (s ? '?go=' + encodeURIComponent(s.port + s.path).replaceAll('%2F', '/') : ''));
   document.title = s ? s.name : '我的服务';
 }
 
-// 打开页面时检测上次的地址还通不通，都测完再一次刷新
-const state = new Map(); // 服务 → true 通，false 失效
-async function check() {
-  const perm = await getPermission();
-  if (perm && perm.state !== 'granted') return; // 没授权时先不弹窗
-  const list = data.services.filter(s => s.ip);
-  await Promise.all(list.map(async s => {
-    const ok = await probe(`${s.ip}:${s.port}`, TIMEOUT, new AbortController().signal);
-    state.set(s, ok);
-  }));
-  if (list.length && form.hidden) render(); // 输入框开着就不刷，免得打断输入
-}
-
-// 重画列表，同时收起输入框（它可能插在列表里，先挪出来）
+// 重画列表，同时收起输入框
 function render() {
   if (!form.hidden) setLink();
   form.hidden = true;
-  $('add').after(form);
+  $('add').after(form); // 它可能插在列表里，先挪出来
   $('list').replaceChildren(...data.services.map(s => el('div', { className: 'row' },
     el('button', { className: 'main', onclick: () => find(s) },
-      el('b', {}, state.get(s) ? icon('ok') : state.get(s) === false ? '失效 ' : '', s.name), el('small', {}, `${s.ip}:${s.port}${s.path}`)),
-    el('button', { onclick: e => edit(s, e.currentTarget.parentNode) }, icon('edit'), '改'))));
+      el('b', {}, state.get(s) ? icon('ok') : state.get(s) === false ? '失效 ' : '', s.name),
+      el('small', {}, `${s.ip}:${s.port}${s.path}`)),
+    el('button', { ariaLabel: '改', onclick: e => edit(s, e.currentTarget.parentNode) }, icon('edit')))));
   $('nets').value = data.nets;
 }
 
-// 在 anchor（那一行或添加按钮）下面展开输入框；已经展开就收起
+// 在 anchor 下面展开输入框，已经展开就收起
 function edit(s, anchor) {
   if (!form.hidden && editing === s) return render();
   run.abort(); // 免得填到一半跳走
   show('');
   $('choices').replaceChildren();
   editing = s;
-  $('name').value = s?.name ?? '';
   $('addr').value = s ? s.port + s.path : '';
-  $('del').hidden = $('again').hidden = !s;
+  $('name').value = s ? s.name : '';
+  $('saveText').textContent = s ? '保存' : '保存并打开';
   $('once').hidden = !!s;
-  $('tip').hidden = !s;
+  $('again').hidden = $('del').hidden = $('tip').hidden = !s;
   setLink(s);
   anchor.after(form);
   form.hidden = false;
-  $('saveText').textContent = s ? '保存' : '保存并打开';
   if (!s) $('addr').focus();
 }
 
 // 8080/view、192.168.1.5:8080/view、http://192.168.1.5/ 都认
 function parse(text) {
-  const t = text.trim().replace(/^http:\/\//i, '');
-  const m = t.match(/^(?:(\d+\.\d+\.\d+\.\d+)(?::(\d+))?|:?(\d+))(\/.*)?$/);
-  if (!m) return null;
-  const ip = m[1] || '', port = m[2] || m[3] || '80';
-  if (+port < 1 || +port > 65535 || (ip && (!NET.test(netOf(ip)) || ip.split('.').some(x => x > 255)))) return null;
-  return { ip, port: String(+port), path: m[4] || '/' };
+  const m = text.trim().match(/^(?:http:\/\/)?(?:(\d+\.\d+\.\d+\.\d+)(?::(\d+))?|:?(\d+))(\/.*)?$/i);
+  if (!m || m[1] && !LAN.test(m[1])) return null;
+  return { ip: m[1] || '', port: m[2] || m[3] || '80', path: m[4] || '/' };
+}
+function input() {
+  const r = parse($('addr').value);
+  if (!r) alert('端口和路径不对，例如 8080/path');
+  return r;
 }
 
 $('add').onclick = () => edit(null, $('add'));
+$('once').onclick = () => { const r = input(); if (r) find(r); }; // 不保存，输入框留着
 $('again').onclick = () => { render(); find(editing, true); };
 $('del').onclick = () => {
   if (!confirm(`删除“${editing.name}”？`)) return;
-  data.services = data.services.filter(x => x !== editing);
+  data.services = data.services.filter(s => s !== editing);
   save();
   render();
-};
-// 网址里的 ?go=端口/路径：存过的用存的（有上次的 IP），没存过就临时用
-const goto = new URLSearchParams(location.search).get('go');
-const wanted = goto && parse(goto);
-const auto = wanted && (data.services.find(x => x.port === wanted.port && x.path === wanted.path) || { name: goto, ...wanted });
-if (goto && !auto) show('网址里的 go 不对');
-
-// 临时用：不存进列表；输入框留着，想存还能再点保存
-$('once').onclick = () => {
-  const r = parse($('addr').value);
-  if (!r) return alert('端口和路径不对，例如 8080/path');
-  find({ name: r.port + r.path, ...r });
 };
 form.onsubmit = e => {
   e.preventDefault();
-  const r = parse($('addr').value);
-  if (!r) return alert('端口和路径不对，例如 8080/path');
-  const s = editing || { ip: '' };
-  const changed = s.port !== r.port || s.path !== r.path || (r.ip && s.ip !== r.ip);
-  if (s.port !== r.port) s.ip = ''; // 换了端口，旧地址不一定对
-  if (r.ip) s.ip = r.ip;
-  Object.assign(s, { name: $('name').value.trim() || r.port + r.path, port: r.port, path: r.path });
+  const r = input();
+  if (!r) return;
+  const s = editing || {}, changed = s.port !== r.port || s.path !== r.path || r.ip && s.ip !== r.ip;
+  if (!r.ip && s.port === r.port) r.ip = s.ip; // 端口没变，沿用上次的 IP
+  Object.assign(s, r, { name: $('name').value.trim() || r.port + r.path });
   if (!editing) data.services.push(s);
-  save();
   if (changed) state.delete(s);
+  save();
   render();
   if (changed) find(s); // 只改名字就不扫
 };
-$('nets').onchange = () => {
-  const nets = $('nets').value.split(/[,，\s]+/).filter(Boolean).map(n => n.replace(/\.$/, ''));
-  if (!nets.length || nets.some(n => !NET.test(n))) { alert('网段不对，例如 192.168.1'); $('nets').value = data.nets; return; }
-  data.nets = $('nets').value = nets.join(',');
-  save();
-};
-$('copy').onclick = async () => {
-  let ok = true;
-  try { await navigator.clipboard.writeText($('log').value); }
-  catch { $('log').select(); ok = document.execCommand('copy'); }
-  alert(ok ? '已复制' : '请长按日志手动复制');
-};
+$('nets').onchange = () => { data.nets = $('nets').value; save(); };
 
-// 从服务页面返回时，清掉“正在打开”；输入框开着就留着
+// 从服务页面返回
 addEventListener('pageshow', e => {
   if (!e.persisted) return;
   show('');
@@ -381,11 +279,12 @@ addEventListener('pageshow', e => {
   if (form.hidden) render();
   check();
 });
-addEventListener('unhandledrejection', e => { log(`出错 ${e.reason?.stack || e.reason}`); show('出错了，看日志'); });
-log(navigator.userAgent);
+
+// 书签 ?go=端口/路径：存过的用存的，没存过就临时用
+const goto = new URLSearchParams(location.search).get('go'), wanted = goto && parse(goto);
+const auto = wanted && (data.services.find(s => s.port === wanted.port && s.path === wanted.path) || wanted);
 render();
 if (auto) find(auto);
 else check();
+if (goto && !auto) show('网址里的 go 不对');
 </script>
-</body>
-</html>
