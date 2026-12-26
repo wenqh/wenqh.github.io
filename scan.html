@@ -12,8 +12,8 @@ label{display:block;margin:12px 0}
 input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #8888;border-radius:8px}
 button{width:100%;font:inherit;font-weight:600;padding:14px;border:0;border-radius:10px;background:#1665d8;color:#fff}
 textarea{display:block;width:100%;box-sizing:border-box;font:12px/1.5 monospace;padding:8px;border-radius:8px}
-#methods,.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
-#methods button,.row button{width:auto;flex:1 0 28%;padding:10px;background:#5a6270}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.row button{width:auto;flex:1 0 28%;padding:10px;background:#5a6270}
 progress{width:100%;margin-top:14px}
 #hits a.maybe{border:1px dashed #888;font-weight:400}
 #hits a{display:block;padding:14px;margin:10px 0;border:2px solid #23935a;border-radius:10px;color:inherit;font-weight:600;word-break:break-all}
@@ -31,12 +31,10 @@ small{opacity:.7}
 <progress id="bar" value="0" max="1"></progress>
 <div id="status" role="status"></div>
 <div id="hits"></div>
-<hr>
-<label>测试地址（末尾会加 &amp;via=方式名，到对方服务上看哪些收到了）<input id="testUrl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-<button id="testAll">依次测试全部方式</button>
-<div id="methods"></div>
-<label>日志<textarea id="log" readonly rows="14"></textarea></label>
-<div class="row"><button id="send">日志发到测试地址</button><button id="copy">复制日志</button><button id="clear">清空</button></div>
+<details><summary>日志</summary>
+<textarea id="log" readonly rows="14"></textarea>
+<div class="row"><button id="copy">复制日志</button><button id="clear">清空</button></div>
+</details>
 <small>设置和上次找到的地址只保存在本机浏览器里。</small>
 
 <script>
@@ -49,8 +47,7 @@ const PRIVATE = /^(10\.\d+\.\d+|192\.168\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+|127\.
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
 const query = new URLSearchParams(location.search);
-const defaults = { ports: '9978', nets: '192.168.1', path: '/', timeout: '1500',
-  testUrl: 'http://192.168.1.4:9978/test' };
+const defaults = { ports: '9978', nets: '192.168.1', path: '/', timeout: '1500' };
 for (const k in defaults) $(k).value = query.get(k) ?? saved[k] ?? defaults[k];
 $('jump').checked = query.has('jump') ? query.get('jump') === '1' : !!saved.jump;
 
@@ -102,13 +99,6 @@ $('copy').onclick = async () => {
   catch { $('log').select(); ok = document.execCommand('copy'); }
   $('copy').textContent = ok ? '已复制' : '请长按日志手动复制';
   setTimeout(() => $('copy').textContent = '复制日志', 2000);
-};
-$('send').onclick = async () => {
-  try {
-    await fetch(new URL('/log', $('testUrl').value.trim()), { method: 'POST', mode: 'no-cors', credentials: 'omit', body: $('log').value });
-    $('send').textContent = '已发送';
-  } catch (e) { log(`日志发送失败 ${e.message}，请改用复制`); $('send').textContent = '发送失败'; }
-  setTimeout(() => $('send').textContent = '日志发到测试地址', 2000);
 };
 $('clear').onclick = () => { $('log').value = ''; logEnv(); };
 
@@ -189,7 +179,8 @@ async function scan(retried) {
     if ($('jump').checked) { stop(); location.href = url; }
   }
 
-  // fetch 有 HTTP 响应就成功，能确认；图片大多只会报错，看耗时当迹象，fetch 被浏览器拦时靠它
+  // 两种方式一起用。安卓 Chrome 159 实测：授权后 fetch 仍全部失败，只有图片能通；
+  // 图标加载成功就能确认，报错则看耗时当迹象。fetch 留给电脑版，没有图标的服务也能确认
   function probe(host) {
     return new Promise(release => {
       const ctl = new AbortController(), img = new Image(), start = performance.now();
@@ -290,69 +281,6 @@ async function scan(retried) {
 $('go').onclick = () => {
   if (current) { stop(); $('status').textContent = '已停止。'; }
   else scan();
-};
-
-// ---- 各种访问方式的测试 ----
-// 每个方法返回结果文字；报错不代表没送到，以对方服务上的记录为准
-const event = (el, ok, bad) => new Promise(r => {
-  el.addEventListener(ok, () => r(ok));
-  el.addEventListener(bad, () => r(bad + (el.error ? ` ${el.error.code} ${el.error.message}` : '')));
-});
-const alive = []; // 留着引用，防止请求途中被回收
-const viaFetch = opt => async url => {
-  const res = await fetch(url, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', ...opt });
-  return `成功 type=${res.type} status=${res.status}`;
-};
-const METHODS = {
-  img: url => { const i = new Image(); alive.push(i); const p = event(i, 'load', 'error'); i.src = url; return p; },
-  imgHigh: url => { const i = new Image(); alive.push(i); i.fetchPriority = 'high'; const p = event(i, 'load', 'error'); i.src = url; return p; },
-  fetch: viaFetch({}),
-  fetchLocal: viaFetch({ targetAddressSpace: 'local' }),
-  fetchCors: viaFetch({ mode: 'cors' }),
-  xhr: url => { const x = new XMLHttpRequest(); const p = event(x, 'load', 'error'); x.open('GET', url); x.send(); return p; },
-  beacon: async url => `已排队=${navigator.sendBeacon(url)}（POST，没有结果）`,
-  video: url => { const v = document.createElement('video'); alive.push(v); const p = event(v, 'loadedmetadata', 'error'); v.src = url; return p; },
-  iframe: async url => {
-    const f = document.createElement('iframe');
-    f.sandbox = ''; f.hidden = true;
-    const p = event(f, 'load', 'error');
-    f.src = url;
-    document.body.append(f);
-    setTimeout(() => f.remove(), 20000);
-    return await p + '（被拦时也可能显示 load）';
-  },
-  open: async url => window.open(url, '_blank') ? '已打开新标签' : '弹窗被拦',
-};
-
-async function test(name) {
-  save();
-  const base = $('testUrl').value.trim();
-  const url = base + (base.includes('?') ? '&' : '?') + 'via=' + name;
-  const start = performance.now();
-  const ms = () => Math.round(performance.now() - start);
-  const wait = (await getPermission())?.state === 'prompt' ? 20000 : 5000; // 给点“允许”留时间
-  log(`测试 ${name} → ${url}`);
-  let result;
-  try {
-    result = await Promise.race([METHODS[name](url), new Promise(r => setTimeout(r, wait, '一直没结果'))]);
-  } catch (e) { result = `报错 ${e.name}: ${e.message}`; }
-  log(`  ${name} ${ms()}ms ${result}`);
-}
-for (const name in METHODS) {
-  const b = document.createElement('button');
-  b.textContent = name;
-  b.onclick = () => test(name);
-  $('methods').append(b);
-}
-$('testAll').onclick = async () => {
-  $('testAll').disabled = true;
-  for (const name in METHODS) {
-    if (name === 'open') continue; // 会离开本页，单独点
-    await test(name);
-    await new Promise(r => setTimeout(r, 800));
-  }
-  log('全部测完（open 要单独点）');
-  $('testAll').disabled = false;
 };
 
 logEnv();
