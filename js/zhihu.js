@@ -146,6 +146,16 @@
 			
 			.QuestionHeader-Comment {order: -1}/* 问题标题评论 */
             .QuestionMainAction.ViewAll-QuestionMainAction { border: 1px solid black; border-radius: 999px; }/* 查看全部回答 */
+
+            /* 浏览历史（类名是随机的，失效了再换） */
+            .css-8gasvh, .css-9511cm {
+                width: 100%;
+                padding: 0;
+                margin: 0;
+            }
+            .css-9511cm + * {
+                display: none;
+            }
         }
         }
     `;
