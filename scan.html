@@ -12,6 +12,7 @@ label{display:block;margin:12px 0}
 input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #8888;border-radius:8px}
 button{width:100%;font:inherit;font-weight:600;padding:14px;border:0;border-radius:10px;background:#1665d8;color:#fff}
 progress{width:100%;margin-top:14px}
+#hits a.maybe{border:1px dashed #888;font-weight:400}
 #hits a{display:block;padding:14px;margin:10px 0;border:2px solid #23935a;border-radius:10px;color:inherit;font-weight:600;word-break:break-all}
 small{opacity:.7}
 </style>
@@ -27,18 +28,24 @@ small{opacity:.7}
 <progress id="bar" value="0" max="1"></progress>
 <div id="status" role="status"></div>
 <div id="hits"></div>
+<hr>
+<label>测试地址（用 new Image() 访问，到对方服务上看有没有收到）<input id="testUrl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<button id="test">发送测试请求</button>
+<div id="testStatus" role="status"></div>
 <small>设置和上次找到的地址只保存在本机浏览器里。</small>
 
 <script>
 const $ = id => document.getElementById(id);
-const KEY = 'lan-finder';
+const KEY = 'lan-scan';
+const FAST = 1000; // 毫秒；这么快就报错，说明那个 IP 上有设备
 const CONCURRENCY = 60;
 const PRIVATE = /^(10\.\d+\.\d+|192\.168\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+|127\.0\.0)$/;
 
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
 const query = new URLSearchParams(location.search);
-const defaults = { ports: '8080', nets: '192.168.1,192.168.0,192.168.31', path: '/', timeout: '1500' };
+const defaults = { ports: '9978', nets: '192.168.1', path: '/', timeout: '1500',
+  testUrl: 'http://192.168.1.12:9978/action?do=push&url=https%3A%2F%2Flunbo.ottiptv.cc%2Fhuya%2F11342412' };
 for (const k in defaults) $(k).value = query.get(k) ?? saved[k] ?? defaults[k];
 $('jump').checked = query.has('jump') ? query.get('jump') === '1' : !!saved.jump;
 
@@ -66,7 +73,7 @@ function stop() {
   $('go').textContent = '开始扫描';
 }
 
-async function scan() {
+async function scan(retried) {
   const ports = [...new Set(split($('ports').value))];
   const nets = [...new Set(split($('nets').value).map(n => n.replace(/\.$/, '')))];
   const timeout = Math.max(200, +$('timeout').value || 1500);
@@ -93,6 +100,8 @@ async function scan() {
   $('bar').max = targets.length;
   $('bar').value = 0;
 
+  const asked = perm?.state === 'prompt';
+  const hits = new Set(), fast = new Map(); // fast：很快报错的地址 → 耗时
   let done = 0, found = 0, next = 0;
   const showStatus = () => {
     $('bar').value = done;
@@ -100,41 +109,66 @@ async function scan() {
       (perm?.state === 'prompt' ? '。如弹出局域网权限，请点允许' : '');
   };
 
-  function hit(host) {
-    if (current !== run) return;
-    found++;
-    saved.last = [host, ...(saved.last || []).filter(h => h !== host)].slice(0, 10);
-    save();
+  function addLink(host, note) {
     const url = `http://${host}${path}`;
     const a = document.createElement('a');
     a.href = url;
-    a.textContent = url;
+    a.textContent = url + (note || '');
+    if (note) a.className = 'maybe';
+    a.onclick = () => remember(host);
     $('hits').append(a);
+    return url;
+  }
+
+  function remember(host) {
+    saved.last = [host, ...(saved.last || []).filter(h => h !== host)].slice(0, 10);
+    save();
+  }
+
+  function hit(host) {
+    if (current !== run || hits.has(host)) return;
+    hits.add(host);
+    found++;
+    remember(host);
+    const url = addLink(host);
     showStatus();
     if ($('jump').checked) { stop(); location.href = url; }
   }
 
-  // 有 HTTP 响应就 resolve（内容不可读），拒绝连接则 reject
+  // fetch 有 HTTP 响应就成功，能确认；图片大多只会报错，看耗时当迹象，fetch 被浏览器拦时靠它
   function probe(host) {
     return new Promise(release => {
-      const ctl = new AbortController();
-      const abort = () => ctl.abort();
-      run.ctl.signal.addEventListener('abort', abort);
-      const hardLimit = setTimeout(abort, 60000);
+      const ctl = new AbortController(), img = new Image(), start = performance.now();
+      let closed = false, pending = 2;
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        clearTimeout(timer);
+        clearTimeout(hardLimit);
+        run.ctl.signal.removeEventListener('abort', close);
+        img.onload = img.onerror = null;
+        img.src = '';
+        ctl.abort(); // 不下载响应正文
+        release();
+      };
+      const settle = () => { if (!--pending) close(); };
+      run.ctl.signal.addEventListener('abort', close);
+      const hardLimit = setTimeout(close, 60000);
       const timer = setTimeout(() => {
         // 还没授权时不能中断请求，否则会打断正在等用户点“允许”的那一个
-        if (perm?.state === 'granted') abort();
+        if (perm?.state === 'granted') close();
         release();
       }, timeout);
+      img.onload = () => { hit(host); close(); };
+      img.onerror = () => {
+        const ms = Math.round(performance.now() - start);
+        if (ms < FAST) fast.set(host, ms);
+        settle();
+      };
+      img.fetchPriority = 'high'; // 低优先级图片会被 Chrome 排队，计时就不准了
+      img.src = `http://${host}/favicon.ico?${Date.now()}`;
       fetch(`http://${host}/`, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: ctl.signal })
-        .then(() => hit(host), () => {})
-        .finally(() => {
-          clearTimeout(timer);
-          clearTimeout(hardLimit);
-          run.ctl.signal.removeEventListener('abort', abort);
-          ctl.abort(); // 不下载响应正文
-          release();
-        });
+        .then(() => { hit(host); close(); }, settle);
     });
   }
 
@@ -160,8 +194,15 @@ async function scan() {
     await new Promise(r => setTimeout(r, timeout));
     if (current !== run) return;
   }
+  // 等授权时的耗时不准，刚授权又没找到就再扫一遍
+  if (asked && perm.state === 'granted' && !found && !retried) { stop(); return scan(true); }
   stop();
+  const maybe = [...fast].filter(([h]) => !hits.has(h)).sort((a, b) => a[1] - b[1]);
+  const blocked = maybe.length > targets.length / 2; // 几乎全都瞬间报错，是浏览器拦的
+  if (!blocked) for (const [h, ms] of maybe) addLink(h, `（可能，${ms}ms）`);
   $('status').textContent = found ? `扫描完成，找到 ${found} 个。`
+    : blocked ? '请求被浏览器拦了，没有发出去。请检查局域网权限。'
+    : maybe.length ? `没有确认到服务，下面 ${maybe.length} 个地址有反应，点开试试。`
     : perm?.state === 'denied' ? '局域网权限被拒绝。请在地址栏左侧的网站设置里允许，然后重扫。'
     : '没找到。请检查网段和端口，或把超时调大后重扫。';
 }
@@ -169,6 +210,19 @@ async function scan() {
 $('go').onclick = () => {
   if (current) { stop(); $('status').textContent = '已停止。'; }
   else scan();
+};
+
+let testImg = null; // 留着引用，防止请求途中被回收
+$('test').onclick = () => {
+  save();
+  const start = performance.now(), img = testImg = new Image();
+  const show = text => { if (testImg === img) $('testStatus').textContent = text; };
+  const ms = () => Math.round(performance.now() - start);
+  show('已发起，等待结果…');
+  img.onload = () => show(`对方返回了图片，${ms()}ms`);
+  // 返回的不是图片也会走这里，所以报错不代表没送到
+  img.onerror = () => show(`已结束（onerror，${ms()}ms）。对方返回的不是图片也会这样，以对方服务上的记录为准`);
+  img.src = $('testUrl').value.trim(); // 原样发送，不加参数
 };
 if (query.get('go') === '1') scan();
 </script>
