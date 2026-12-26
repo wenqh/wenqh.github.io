@@ -5,21 +5,22 @@
 
 【操作】
   点服务名  先试上次的 IP，通就打开；不通就扫网段，扫到第一台马上打开
-  重找      不用上次的 IP，扫整个网段，扫到一台列一台，随时可点（打开错了时用）
-  改/添加   在原位展开输入框，再点一次收起。保存后直接开扫并打开（只改名字不扫）；名称不填就用端口+路径
+  重找      打开错了时用：扫整个网段，扫到一台列一台，随时可点；扫完只有一台就直接打开
+  改/添加   在原位展开输入框，再点一次收起。保存后直接开扫（只改名字不扫）；名称不填就用端口+路径
   只打开    临时用，不存进列表
 
-【怎么扫】find() 是主流程，scan() 扫网段，probe() 判断单个地址
+【怎么扫】find() 是主流程，probe() 判断单个地址
   1. 用 new Image() 加载 /favicon.ico：加载成功就是有服务；超时就是没设备
-  2. 很快报错时分不清是“没有图标”还是“端口没开”，再发 HEAD 和 POST，有任何响应就算有服务
-  3. 一台都没找到就把超时加倍、并发减半再扫一遍，因为并发高时偶尔会漏
+  2. 很快报错时分不清是“没有图标”还是“端口没开”，再发 HEAD 和 POST，有任何响应就算有服务，
+     都没响应就算“不确定”，一台确定的都没有时才列出来
+  3. 一台确定的都没有就放慢再扫一遍，因为并发高时偶尔会漏
 
 【不要改掉的地方，都是踩过的坑】
   - 不能只用 fetch GET：安卓 Chrome 159 授权了局域网也全部失败，图片和 POST 才能通
   - 只探测 /favicon.ico，不要拿服务的路径去试：有的路径（如 /rdp）一访问就会执行操作
   - 图片要设 fetchPriority=high，否则会排队，按耗时判断就不准
   - 没授权时不能让请求很快超时，会打断授权弹窗，所以有 askPermission()
-  - 自动打开时跳过 .1：路由器常常也开着 8080
+  - 不扫 .1：那是路由器，常常也开着 8080
   - 跨域读不到内容和状态码，只能知道“有响应”，认不出是哪个服务
 
 【数据】localStorage 的 lan-services：{nets:'192.168.1', services:[{name, port, path, ip}]}
@@ -52,7 +53,6 @@ input{height:48px;font-size:18px}
 input:focus{border-width:2px}
 textarea{height:220px;padding:8px;font:12px/1.5 monospace}
 #add{width:100%;margin-top:10px}
-#cancel{margin-top:10px}
 form{margin:10px 0 18px;padding:0 12px 12px;border:1px dashed #000;border-radius:8px}
 details{margin-top:28px;border-top:1px solid #000;padding-top:10px}
 </style>
@@ -63,11 +63,10 @@ details{margin-top:28px;border-top:1px solid #000;padding-top:10px}
   <form id="form" autocomplete="off" hidden>
     <label>端口和路径，也可以粘贴完整网址<input id="addr" placeholder="8080/path" autocapitalize="off" spellcheck="false" enterkeyhint="go"></label>
     <label>名称，可不填<input id="name" enterkeyhint="go"></label>
-    <div class="row"><button id="save">保存</button><button type="button" id="once">只打开</button><button type="button" id="back">取消</button><button type="button" id="del">删除</button></div>
+    <div class="row"><button id="save">保存</button><button type="button" id="once">只打开</button><button type="button" id="del">删除</button></div>
   </form>
   <div id="status" role="status"></div>
   <div id="choices"></div>
-  <button id="cancel" hidden>停止</button>
   <details>
     <summary>设置和日志</summary>
     <label>网段前三段，多个用逗号分隔<input id="nets" autocomplete="off"></label>
@@ -104,10 +103,7 @@ function el(tag, props, ...children) {
 }
 
 // ---------------- 探测 ----------------
-// 安卓 Chrome 159 实测：授权后图片和 POST 能到局域网，fetch 的 GET 不行。
-// 只访问 /favicon.ico，绝不拿服务自己的路径去试：有的路径一访问就会执行操作。
-
-let run = null; // 当前这次查找的 AbortController，null 表示空闲
+let run = new AbortController(); // 当前这次查找，abort() 就停止
 
 // 加载一张图片，返回 {ok, ms}；超时 ok 为 null
 function image(url, timeout, signal) {
@@ -168,45 +164,12 @@ async function askPermission(perm, ips, port, signal) {
   ctl.abort();
 }
 
-// 扫到就回调 onFound(ip, 是否确定)。all 为 false 时扫到第一台就停；路由器（.1）常常也开着网页端口，不算
-async function scan(s, ips, all, signal, onFound) {
-  const yes = [], maybe = [];
-  const isRouter = ip => ip.endsWith('.1');
-  let first = '';
-  const pass = async (timeout, workers) => {
-    const queue = ips.slice();
-    const done = new AbortController();
-    const both = AbortSignal.any([signal, done.signal]);
-    await Promise.all(Array.from({ length: workers }, async () => {
-      while (queue.length && !both.aborted) {
-        const ip = queue.shift();
-        const r = await probe(`${ip}:${s.port}`, timeout, both);
-        if (!r || both.aborted) continue;
-        (r === 'yes' ? yes : maybe).push(ip);
-        if (r === 'yes' && !all && !isRouter(ip)) { first = ip; done.abort(); }
-        else if (all || !isRouter(ip)) onFound(ip, r === 'yes');
-      }
-    }));
-  };
-  await pass(TIMEOUT, CONCURRENCY);
-  // 并发高时偶尔会漏，没找到就放慢再来一遍
-  if (!yes.some(ip => !isRouter(ip)) && !signal.aborted) {
-    log('第一遍没找到，放慢再扫');
-    const seen = new Set([...yes, ...maybe]);
-    ips = ips.filter(ip => !seen.has(ip));
-    await pass(TIMEOUT * 2, CONCURRENCY / 2);
-  }
-  return { first, yes, maybe };
-}
-
-// ---------------- 打开服务 ----------------
+// ---------------- 查找并打开 ----------------
 
 function show(text) { $('status').textContent = text; }
 
 function go(s, ip) {
-  run?.abort(); // 没扫完就点了，不用再扫
-  // 同一台设备上的其他服务跟着换地址
-  if (s.ip && s.ip !== ip) for (const x of data.services) if (x !== s && x.ip === s.ip) x.ip = ip;
+  run.abort();
   s.ip = ip;
   save();
   const url = `http://${ip}:${s.port}${s.path}`;
@@ -215,68 +178,66 @@ function go(s, ip) {
   location.href = url;
 }
 
-// 列出一台可以点的设备，已经列过就跳过；确定的排在不确定的前面
-function addChoice(s, ip, sure) {
-  if ([...$('choices').children].some(b => b.dataset.ip === ip)) return;
-  const known = data.services.filter(x => x !== s && x.ip === ip).map(x => x.name);
-  const b = el('button', { onclick: () => go(s, ip) }, ip + (sure ? '' : '（不确定）') + (known.length ? `（上次是${known.join('、')}）` : ''));
-  b.dataset.ip = ip;
-  if (!sure) b.dataset.unsure = 1;
-  $('choices').insertBefore(b, sure ? $('choices').querySelector('[data-unsure]') : null);
-}
-
-function choose(s, ips, sure) {
-  if (sure) $('choices').querySelectorAll('[data-unsure]').forEach(b => b.remove()); // 有确定的就不留不确定的
-  for (const ip of ips) addChoice(s, ip, sure);
-  show(sure && ips.every(ip => ip.endsWith('.1')) ? '只找到路由器，服务可能没开'
-    : sure ? `找到 ${ips.length} 台，选一个打开，下次会记住` : '不能确定，这些设备有反应，点开试试');
-}
-
-// force：不用上次的地址，扫整个网段，列出来选
-async function find(s, force) {
-  run?.abort();
-  const ctl = run = new AbortController(), signal = ctl.signal;
+// all：不用上次的地址，扫整个网段，列出来选
+async function find(s, all) {
+  run.abort();
+  run = new AbortController();
+  const { signal } = run, sure = [], unsure = [];
   $('choices').replaceChildren();
-  $('cancel').hidden = false;
   show(`正在找 ${s.name}…`);
-  log(`找 ${s.name} ${s.port}${s.path} 上次=${s.ip || '无'}${force ? ' 重新找' : ''}`);
-  try {
-    if (s.ip && !force) {
-      const r = await probe(`${s.ip}:${s.port}`, TIMEOUT, signal);
-      if (signal.aborted) return;
-      if (r === 'yes') return go(s, s.ip);
-    }
-    const nets = [...new Set([...(s.ip ? [netOf(s.ip)] : []), ...data.nets.split(',')])].filter(n => NET.test(n));
-    if (!nets.length) return show('网段不对，请在下面的设置里改');
-    const ips = nets.flatMap(n => Array.from({ length: 254 }, (_, i) => `${n}.${i + 1}`));
-    const perm = await getPermission();
-    log(`扫描 ${nets} 权限=${perm?.state ?? '查不到'}`);
-    await askPermission(perm, ips, s.port, signal);
-    if (signal.aborted) return;
-    show(`正在找 ${s.name}…`);
-    const start = Date.now();
-    const { first, yes, maybe } = await scan(s, ips, force, signal, (ip, sure) => {
-      if (!sure && $('choices').children.length >= 8) return; // 被浏览器拦时会全都“不确定”，别刷满屏
-      addChoice(s, ip, sure);
-      show(`还在找 ${s.name}，下面的可以直接点`);
-    });
-    if (signal.aborted) return;
-    log(`用时 ${((Date.now() - start) / 1000).toFixed(1)}s 有服务=${yes} 可能=${maybe.length > 20 ? maybe.length + '个' : maybe}`);
+  log(`找 ${s.name} ${s.port}${s.path} 上次=${s.ip || '无'}${all ? ' 重找' : ''}`);
 
-    if (first) go(s, first);
-    else if (yes.length) choose(s, yes, true);
-    else if (maybe.length > ips.length / 2 || perm?.state === 'denied') $('choices').replaceChildren(), show('请求被浏览器拦了，请在网站设置里允许局域网访问');
-    else if (maybe.length) choose(s, maybe, false);
-    else show(`没找到 ${s.name}，看看服务开了没有，是不是同一个 WiFi`);
-  } catch (e) {
-    log(`出错 ${e.stack || e}`);
-    show(`出错：${e.message}`);
-  } finally {
-    if (run === ctl) { run = null; $('cancel').hidden = true; }
+  if (s.ip && !all) {
+    const r = await probe(`${s.ip}:${s.port}`, TIMEOUT, signal);
+    if (signal.aborted) return;
+    if (r === 'yes') return go(s, s.ip);
   }
-}
 
-$('cancel').onclick = () => { run?.abort(); run = null; $('cancel').hidden = true; show('已停止'); };
+  const nets = new Set(data.nets.split(','));
+  if (s.ip) nets.add(netOf(s.ip));
+  let ips = [...nets].flatMap(n => Array.from({ length: 253 }, (_, i) => `${n}.${i + 2}`)); // 不扫 .1 路由器
+  const total = ips.length;
+  const perm = await getPermission();
+  log(`扫描 ${[...nets]} 权限=${perm?.state ?? '查不到'}`);
+  await askPermission(perm, ips, s.port, signal);
+  if (signal.aborted) return;
+  show(`正在找 ${s.name}…`);
+
+  const found = (ip, ok) => {
+    if (ok && !all) return go(s, ip);
+    if (ok && !sure.length) $('choices').replaceChildren(); // 有确定的就不列不确定的
+    (ok ? sure : unsure).push(ip);
+    if (!ok && (sure.length || unsure.length > 8)) return; // 被浏览器拦时会全都不确定，别刷满屏
+    $('choices').append(el('button', { onclick: () => go(s, ip) }, ip + (ok ? '' : '（不确定）')));
+    show(`还在找 ${s.name}，下面的可以直接点`);
+  };
+  const pass = async (timeout, workers) => {
+    const queue = ips.slice();
+    await Promise.all(Array.from({ length: workers }, async () => {
+      while (queue.length && !signal.aborted) {
+        const ip = queue.shift();
+        const r = await probe(`${ip}:${s.port}`, timeout, signal);
+        if (r && !signal.aborted) found(ip, r === 'yes');
+      }
+    }));
+  };
+  await pass(TIMEOUT, CONCURRENCY);
+  if (!sure.length && !signal.aborted) {
+    log('第一遍没找到，放慢再扫');
+    ips = ips.filter(ip => !unsure.includes(ip));
+    await pass(TIMEOUT * 2, CONCURRENCY / 2);
+  }
+  if (signal.aborted) return;
+  log(`扫完 有服务=${sure} 不确定=${unsure.length > 20 ? unsure.length + '个' : unsure}`);
+
+  if (sure.length === 1) go(s, sure[0]);
+  else if (sure.length) show(`找到 ${sure.length} 台，选一个打开，下次会记住`);
+  else if (unsure.length > total / 2 || perm?.state === 'denied') {
+    $('choices').replaceChildren();
+    show('请求被浏览器拦了，请在网站设置里允许局域网访问');
+  } else if (unsure.length) show('不能确定，这些设备有反应，点开试试');
+  else show(`没找到 ${s.name}，看看服务开了没有，是不是同一个 WiFi`);
+}
 
 // ---------------- 列表和编辑 ----------------
 
@@ -298,6 +259,9 @@ function render() {
 // 在 anchor（那一行或添加按钮）下面展开输入框；已经展开就收起
 function edit(s, anchor) {
   if (!form.hidden && editing === s) return render();
+  run.abort(); // 免得填到一半跳走
+  show('');
+  $('choices').replaceChildren();
   editing = s;
   $('name').value = s?.name ?? '';
   $('addr').value = s ? s.port + s.path : '';
@@ -320,7 +284,6 @@ function parse(text) {
 }
 
 $('add').onclick = () => edit(null, $('add'));
-$('back').onclick = render;
 $('del').onclick = () => {
   if (!confirm(`删除“${editing.name}”？`)) return;
   data.services = data.services.filter(x => x !== editing);
@@ -360,8 +323,14 @@ $('copy').onclick = async () => {
   alert(ok ? '已复制' : '请长按日志手动复制');
 };
 
-// 从服务页面返回时，清掉“正在打开”
-addEventListener('pageshow', e => { if (e.persisted) { show(''); $('choices').replaceChildren(); render(); } });
+// 从服务页面返回时，清掉“打开 …”；输入框开着就留着
+addEventListener('pageshow', e => {
+  if (!e.persisted) return;
+  show('');
+  $('choices').replaceChildren();
+  if (form.hidden) render();
+});
+addEventListener('unhandledrejection', e => { log(`出错 ${e.reason?.stack || e.reason}`); show('出错了，看日志'); });
 log(navigator.userAgent);
 render();
 </script>
