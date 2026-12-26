@@ -4,7 +4,7 @@
 // @description Use full-featured desktop web zhihu on your phone.
 // @description:zh-CN 在你的手机上使用全功能的知乎桌面网页版。
 // @namespace   https://greasyfork.org/users/197529 //https://greasyfork.org/zh-CN/scripts/546526-zhihu-desktop-on-mobile
-// @version     0.1
+// @version     0.3
 // @author      wqh
 // @license     Unlicense
 // @match       *://*.zhihu.com/*
@@ -18,13 +18,21 @@
             &[data-theme="light"] body {color: #000}/* 浅色模式正文纯黑（知乎默认是深灰 #191b1f），深色模式不受影响 */
             a:hover {color: inherit !important}
 			
+            /* 知乎自己的布局变量：整页宽、主栏宽都撑满；本样式排在最前面，不加 !important 会被知乎后面的盖掉 */
+            --app-width: 100% !important;
+            --container-width: 100% !important;
+            --container-main-column-width: 100% !important;
+
             header.AppHeader, .SearchTabs {
                 overflow-x: auto;
             }
+            header.AppHeader, .SearchTabs, .ContentItem-actions {
+                scrollbar-width: none;
+            }
+            /* 变量管不到的：宽度写死的，或者还有内边距的 */
             header.AppHeader,
             .Topstory-container,
             .Topstory-mainColumn,
-            .Question-main_,
             .Question-mainColumn,
             .QuestionPage > div,
             .Search-container,
@@ -37,9 +45,22 @@
                 padding: 0;
                 margin: 0;
             }
-            .Question-mainColumn_ + *,
+            .Card.ViewAll {
+                width: 100%;
+            }
+            /* 专栏文章 */
+            .Post-content {
+                --container-padding-x: 0px;
+            }
+            /* 不要的：各页侧栏、文章的浮动目录、广告 */
             .Topstory-mainColumn + *,
-            .Profile-mainColumn + * {
+            .Profile-mainColumn + *,
+            .SearchMain + *,
+            .Question-sideColumn,
+            .Post-content div:has(> * > .Post-Main) + *,
+            .Post-content .Catalog,
+            .pc-article-answer-big-img,
+            .Pc-word-new {
                 display: none;
             }
             .Search-container .List-item,
@@ -63,10 +84,6 @@
             /* 搜索框位置 */
             .SearchTabs-actions {
                 order: 9;
-            }
-            /* 搜索页侧边 */
-            .SearchMain + *, .Question-sideColumn {
-                display: none;
             }
             /* 问题页 */
             .QuestionHeader {
@@ -129,9 +146,6 @@
 			
 			.QuestionHeader-Comment {order: -1}/* 问题标题评论 */
             .QuestionMainAction.ViewAll-QuestionMainAction { border: 1px solid black; border-radius: 999px; }/* 查看全部回答 */
-			
-			
-			.Pc-word-new {display: none}/*广告*/
         }
         }
     `;
