@@ -97,7 +97,9 @@
 			/* 评论模态框 */
 			.CommentListModal {width: 100%}
 			.Modal-content .Avatar + div div {max-height: 30px; overflow-y: hidden;}
-			
+
+			.WriteArea > :first-child { display: none } /*想法*/
+
             .css-kt4t4n {margin: 0; display: none} /*写评论*/
 
             /*.Modal-content > div > div:nth-child(2) > :last-child {border: 10px solid #eaeaea; margin1: 4px}*/ /* 评论加边框 */
