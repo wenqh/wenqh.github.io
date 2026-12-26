@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>局域网服务查找</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.6 system-ui,sans-serif;max-width:520px;margin:0 auto;padding:20px}
+h1{font-size:22px;margin:0 0 12px}
+label{display:block;margin:12px 0}
+input:not([type=checkbox]){display:block;width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #8888;border-radius:8px}
+button{width:100%;font:inherit;font-weight:600;padding:14px;border:0;border-radius:10px;background:#1665d8;color:#fff}
+progress{width:100%;margin-top:14px}
+#hits a{display:block;padding:14px;margin:10px 0;border:2px solid #23935a;border-radius:10px;color:inherit;font-weight:600;word-break:break-all}
+small{opacity:.7}
+</style>
+</head>
+<body>
+<h1>局域网服务查找</h1>
+<label>端口（多个用逗号分隔）<input id="ports" inputmode="text" autocomplete="off"></label>
+<label>网段前三段（多个用逗号分隔，靠前的先扫）<input id="nets" autocomplete="off"></label>
+<label>打开路径<input id="path" autocomplete="off"></label>
+<label>单个超时（毫秒）<input id="timeout" type="number" min="200" step="100"></label>
+<label><input id="jump" type="checkbox"> 找到第一个就自动跳转</label>
+<button id="go">开始扫描</button>
+<progress id="bar" value="0" max="1"></progress>
+<div id="status" role="status"></div>
+<div id="hits"></div>
+<small>设置和上次找到的地址只保存在本机浏览器里。</small>
+
+<script>
+const $ = id => document.getElementById(id);
+const KEY = 'lan-finder';
+const CONCURRENCY = 60;
+const PRIVATE = /^(10\.\d+\.\d+|192\.168\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+|127\.0\.0)$/;
+
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+const query = new URLSearchParams(location.search);
+const defaults = { ports: '8080', nets: '192.168.1,192.168.0,192.168.31', path: '/', timeout: '1500' };
+for (const k in defaults) $(k).value = query.get(k) ?? saved[k] ?? defaults[k];
+$('jump').checked = query.has('jump') ? query.get('jump') === '1' : !!saved.jump;
+
+function save() {
+  for (const k in defaults) saved[k] = $(k).value;
+  saved.jump = $('jump').checked;
+  try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {}
+}
+
+// 不同版本的 Chrome 权限名不同；都不支持时返回 null
+async function getPermission() {
+  for (const name of ['local-network', 'local-network-access']) {
+    try { return await navigator.permissions.query({ name }); } catch {}
+  }
+  return null;
+}
+
+const split = s => s.split(/[,，\s]+/).filter(Boolean);
+let current = null; // 当前扫描；换成新的或置空即表示停止
+
+function stop() {
+  if (!current) return;
+  current.ctl.abort();
+  current = null;
+  $('go').textContent = '开始扫描';
+}
+
+async function scan() {
+  const ports = [...new Set(split($('ports').value))];
+  const nets = [...new Set(split($('nets').value).map(n => n.replace(/\.$/, '')))];
+  const timeout = Math.max(200, +$('timeout').value || 1500);
+  const path = '/' + $('path').value.trim().replace(/^\/+/, '');
+  const badPort = !ports.length || ports.some(p => !/^\d+$/.test(p) || p < 1 || p > 65535);
+  const badNet = !nets.length || nets.some(n => !PRIVATE.test(n) || n.split('.').some(x => x > 255));
+  if (badPort || badNet) {
+    $('status').textContent = badPort ? '端口不对，应为 1–65535。' : '网段不对，应为内网前三段，例如 192.168.1。';
+    return;
+  }
+  save();
+
+  const run = current = { ctl: new AbortController() };
+  $('go').textContent = '停止';
+  $('hits').replaceChildren();
+  const perm = await getPermission();
+  if (current !== run) return;
+
+  const all = [];
+  for (const n of nets) for (const p of ports) for (let i = 1; i < 255; i++) all.push(`${n}.${i}:${p}`);
+  // 上次找到的地址排最前，通常瞬间命中
+  const last = (saved.last || []).filter(h => all.includes(h));
+  const targets = [...new Set([...last, ...all])];
+  $('bar').max = targets.length;
+  $('bar').value = 0;
+
+  let done = 0, found = 0, next = 0;
+  const showStatus = () => {
+    $('bar').value = done;
+    $('status').textContent = `已扫 ${done}/${targets.length}，找到 ${found} 个` +
+      (perm?.state === 'prompt' ? '。如弹出局域网权限，请点允许' : '');
+  };
+
+  function hit(host) {
+    if (current !== run) return;
+    found++;
+    saved.last = [host, ...(saved.last || []).filter(h => h !== host)].slice(0, 10);
+    save();
+    const url = `http://${host}${path}`;
+    const a = document.createElement('a');
+    a.href = url;
+    a.textContent = url;
+    $('hits').append(a);
+    showStatus();
+    if ($('jump').checked) { stop(); location.href = url; }
+  }
+
+  // 有 HTTP 响应就 resolve（内容不可读），拒绝连接则 reject
+  function probe(host) {
+    return new Promise(release => {
+      const ctl = new AbortController();
+      const abort = () => ctl.abort();
+      run.ctl.signal.addEventListener('abort', abort);
+      const hardLimit = setTimeout(abort, 60000);
+      const timer = setTimeout(() => {
+        // 还没授权时不能中断请求，否则会打断正在等用户点“允许”的那一个
+        if (perm?.state === 'granted') abort();
+        release();
+      }, timeout);
+      fetch(`http://${host}/`, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: ctl.signal })
+        .then(() => hit(host), () => {})
+        .finally(() => {
+          clearTimeout(timer);
+          clearTimeout(hardLimit);
+          run.ctl.signal.removeEventListener('abort', abort);
+          ctl.abort(); // 不下载响应正文
+          release();
+        });
+    });
+  }
+
+  async function worker() {
+    while (current === run && next < targets.length) {
+      await probe(targets[next++]);
+      done++;
+      if (current === run) showStatus();
+    }
+  }
+  showStatus();
+  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+  if (current !== run) return;
+
+  // 权限弹窗可能还开着：等用户选择，再留一点时间让挂起的请求返回
+  if (perm?.state === 'prompt') {
+    $('status').textContent = '如弹出局域网权限，请点允许…';
+    await Promise.race([
+      new Promise(r => perm.addEventListener('change', r, { once: true })),
+      new Promise(r => setTimeout(r, 20000)),
+      new Promise(r => run.ctl.signal.addEventListener('abort', r)),
+    ]);
+    await new Promise(r => setTimeout(r, timeout));
+    if (current !== run) return;
+  }
+  stop();
+  $('status').textContent = found ? `扫描完成，找到 ${found} 个。`
+    : perm?.state === 'denied' ? '局域网权限被拒绝。请在地址栏左侧的网站设置里允许，然后重扫。'
+    : '没找到。请检查网段和端口，或把超时调大后重扫。';
+}
+
+$('go').onclick = () => {
+  if (current) { stop(); $('status').textContent = '已停止。'; }
+  else scan();
+};
+if (query.get('go') === '1') scan();
+</script>
+</body>
+</html>
