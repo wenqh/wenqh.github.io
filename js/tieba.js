@@ -41,6 +41,6 @@ css.replaceSync(`:root {
 }`);
 document.adoptedStyleSheets.push(css);
 
-// 自己的搜索框，盖在贴吧那个（要登录才能用）上面：输入吧名回车进吧
+// 自己的搜索框，盖在贴吧那个（要登录才能用）上面：回车打开贴吧的搜索结果页，吧和帖子都在里面
 addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend',
-  '<form id="goba" action="/f" onsubmit="kw.value=kw.value.trim().replace(/(.)吧$/,`$1`)"><input type="hidden" name="ie" value="utf-8"><input name="kw" placeholder="输入吧名" autocomplete="off" enterkeyhint="go" required></form>'));
+  '<form id="goba" action="/f/search/res"><input type="hidden" name="ie" value="utf-8"><input name="qw" placeholder="搜索贴吧" autocomplete="off" enterkeyhint="search" required></form>'));
