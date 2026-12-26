@@ -9,7 +9,7 @@
   改/添加   在原位展开输入框，再点一次收起。保存后直接开扫（只改名字不扫）；名称不填就用端口+路径
   改里的重找 进错设备时用：扫整个网段（上次的 IP 排最前），扫到一台列一台，随时可点；扫完只有一台就直接打开
   只打开    临时用，不存进列表
-  书签      lan.html?go=影视 直接打开这个服务；没存过的写 ?go=8080/path。
+  书签      lan.html?go=9978/ 直接打开，go 后面是端口+路径，没存过的也行。
             点“改”展开时地址栏会变成这个网址，趁这时加书签（带 go 的页面一打开就跳走，来不及加）
 
 【怎么扫】find() 是主流程，probe() 判断单个地址
@@ -248,10 +248,10 @@ async function find(s, all) {
 const form = $('form');
 let editing = null; // 正在编辑的服务，新增时为 null
 
-// 地址栏和标题换成某个服务的，方便这时加书签；空的就换回来
-function setLink(name) {
-  history.replaceState(null, '', location.pathname + (name && '?go=' + encodeURIComponent(name)));
-  document.title = name || '我的服务';
+// 地址栏和标题换成某个服务的，方便这时加书签；不传就换回来
+function setLink(s) {
+  history.replaceState(null, '', location.pathname + (s ? '?go=' + encodeURIComponent(s.port + s.path).replaceAll('%2F', '/') : ''));
+  document.title = s ? s.name : '我的服务';
 }
 
 // 打开页面时检测上次的地址还通不通，都测完再一次刷新
@@ -269,7 +269,7 @@ async function check() {
 
 // 重画列表，同时收起输入框（它可能插在列表里，先挪出来）
 function render() {
-  if (!form.hidden) setLink('');
+  if (!form.hidden) setLink();
   form.hidden = true;
   $('add').after(form);
   $('list').replaceChildren(...data.services.map(s => el('div', { className: 'row' },
@@ -291,7 +291,7 @@ function edit(s, anchor) {
   $('del').hidden = $('again').hidden = !s;
   $('once').hidden = !!s;
   $('tip').hidden = !s;
-  setLink(s ? s.name : '');
+  setLink(s);
   anchor.after(form);
   form.hidden = false;
   $('save').textContent = s ? '✓ 保存' : '✓ 保存并打开';
@@ -316,12 +316,11 @@ $('del').onclick = () => {
   save();
   render();
 };
-// 网址里的 ?go=：先按名称找，再按端口+路径找，没存过就临时用
+// 网址里的 ?go=端口/路径：存过的用存的（有上次的 IP），没存过就临时用
 const goto = new URLSearchParams(location.search).get('go');
 const wanted = goto && parse(goto);
-const auto = goto && (data.services.find(x => x.name === goto)
-  || wanted && (data.services.find(x => x.port === wanted.port && x.path === wanted.path) || { name: goto, ...wanted }));
-if (goto && !auto) show(`没有“${goto}”`);
+const auto = wanted && (data.services.find(x => x.port === wanted.port && x.path === wanted.path) || { name: goto, ...wanted });
+if (goto && !auto) show('网址里的 go 不对');
 
 // 临时用：不存进列表；输入框留着，想存还能再点保存
 $('once').onclick = () => {
