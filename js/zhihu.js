@@ -153,7 +153,7 @@
                 padding: 0;
                 margin: 0;
             }
-            .css-9511cm + * {
+            .css-8gasvh > * + * { /* 侧栏；加载时左栏是另一个类名，所以按外层找 */
                 display: none;
             }
         }
