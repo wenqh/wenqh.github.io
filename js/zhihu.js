@@ -57,7 +57,6 @@
             .Profile-mainColumn + *,
             .SearchMain + *,
             .Question-sideColumn,
-            .Post-content div:has(> * > .Post-Main) + *,
             .Post-content .Catalog,
             .pc-article-answer-big-img,
             .Pc-word-new {
@@ -147,7 +146,12 @@
 			.QuestionHeader-Comment {order: -1}/* 问题标题评论 */
             .QuestionMainAction.ViewAll-QuestionMainAction { border: 1px solid black; border-radius: 999px; }/* 查看全部回答 */
 
-            /* 浏览历史（类名是随机的，失效了再换） */
+            /* 下面的类名是随机的，失效了再换 */
+            /* 专栏文章侧栏（用 :has 找会晚生效，加载时闪一下） */
+            .Post-content .css-1ni4jcm {
+                display: none;
+            }
+            /* 浏览历史 */
             .css-8gasvh, .css-9511cm {
                 width: 100%;
                 padding: 0;
