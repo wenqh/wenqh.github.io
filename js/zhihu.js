@@ -105,14 +105,15 @@
 				outline: 2px solid #000;
 				outline-offset: -12px;
 			}
-			Modal-content > div > :last-child, .Modal-content > div > :first-child {
+			.Modal-content > div > :last-child, .Modal-content > div > :first-child {
                 display: none;
             }
 			*/
 			
 			/* 评论模态框 */
 			.CommentListModal {width: 100%}
-			.Modal-content .Avatar + div div {max-height: 30px; overflow-y: hidden;}
+			/*.Modal-content .Avatar + div div {max-height: 30px; overflow-y: hidden;}*/
+			.Modal-content > div > div:last-child {display: none;} 
 
 			.WriteArea > :first-child { display: none } /*想法*/
 
